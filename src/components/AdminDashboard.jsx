@@ -26,7 +26,7 @@ function Icon({ name }) {
   return <svg viewBox="0 0 24 24" aria-hidden="true"><path d={paths[name]} /></svg>;
 }
 
-export default function AdminDashboard({ onLogout }) {
+export default function AdminDashboard({ currentUser, onLogout }) {
   const [activeView, setActiveView] = useState("dashboard");
   const [patients, setPatients] = useState(INITIAL_PATIENTS);
   const [documents, setDocuments] = useState(INITIAL_DOCUMENTS);
@@ -73,11 +73,36 @@ export default function AdminDashboard({ onLogout }) {
             <img src={headerLogo} alt="" />
             <span><strong>Smart<em>Clinic</em></strong><small>Kahimsug Clinic</small></span>
           </a>
+          
           <div className="admin-profile">
-            <div className="admin-avatar">K</div>
-            <div className="admin-profile-copy"><strong>Kent Andrew</strong><small>Secretary</small></div>
-            <button type="button" className="admin-logout" onClick={onLogout}>Log out</button>
+            <div className="admin-avatar">
+              {(currentUser?.name || "S")
+                .charAt(0)
+                .toUpperCase()}
+            </div>
+
+            <div className="admin-profile-copy">
+              <strong>
+                {currentUser?.name || "Staff"}
+              </strong>
+
+              <small>
+                {currentUser?.role
+                  ? currentUser.role.charAt(0).toUpperCase() +
+                    currentUser.role.slice(1)
+                  : "Staff"}
+              </small>
+            </div>
+
+            <button
+              type="button"
+              className="admin-logout"
+              onClick={onLogout}
+            >
+              Log out
+            </button>
           </div>
+
         </div>
       </header>
 
