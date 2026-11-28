@@ -87,11 +87,6 @@ export default function ClinicInfo() {
           ))}
         </div>
       </div>
-
-      <div className="ci-actions">
-        <a className="ci-btn primary" href="#services">View services</a>
-        <a className="ci-btn" href="#contact">Contact the clinic</a>
-      </div>
     </div>
   );
 }
@@ -127,10 +122,6 @@ const css = `
 .lp .ci-card.live { border-color: #1faa59; background: #effaf3; }
 .lp .ci-today { position: absolute; top: -10px; right: 10px; padding: 1px 10px; border-radius: 12px; background: #0b72e7; color: #fff; font-size: .7rem; font-weight: 600; }
 .lp .ci-card.live .ci-today { background: #13683a; }
-.lp .ci-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-.lp a.ci-btn { padding: 11px 22px; border: 1.5px solid #0b72e7; border-radius: 10px; font-weight: 600; text-decoration: none; background: #fff; }
-.lp a.ci-btn.primary { background: #0b72e7; color: #fff; }
-.lp a.ci-btn:hover { box-shadow: 0 4px 14px #0b72e74d; }
 @media (max-width: 520px) { .lp .ci-schedule { grid-template-columns: 1fr; gap: 18px; } }
 @media (prefers-reduced-motion: reduce) { .lp .ci-pulse path { animation: none; } }
 /* Compact spacing */
@@ -144,5 +135,4 @@ const css = `
 .lp .ci-card { padding: 12px 10px 10px; }
 .lp .ci-card svg { width: 20px; height: 20px; }
 .lp .ci-card h3 { margin: 4px 0 2px; }
-.lp a.ci-btn { padding: 7px 18px; font-size: .85rem; }
 `;
