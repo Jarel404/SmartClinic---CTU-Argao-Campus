@@ -151,7 +151,7 @@ function Carousel() {
   );
 }
 
-export default function LandingPage() {
+export default function LandingPage({ onBook, onLogin }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeId, setActiveId] = useState(SERVICES[0].id);
   const service = SERVICES.find((s) => s.id === activeId);
@@ -176,6 +176,7 @@ export default function LandingPage() {
             {NAV.map(([label, id]) => (
               <a key={id} href={`#${id}`} onClick={() => setMenuOpen(false)}>{label}</a>
             ))}
+            <button type="button" className="nav-login" onClick={onLogin}>Log in</button>
           </nav>
         </div>
       </header>
@@ -193,7 +194,7 @@ export default function LandingPage() {
         </aside>
 
         <section className="wrap services" id="services">
-          <ClinicServices />
+         <ClinicServices onBook={onBook} />
         </section>
       </main>
 
@@ -309,4 +310,5 @@ body { margin: 0; }
   html { scroll-behavior: auto; }
   .lp .slide { transition: none; }
 }
+  .lp .nav-login { padding: 7px 18px; border: 0; border-radius: 8px; background: #0b72e7; color: #fff; font-weight: 600; }
 `;

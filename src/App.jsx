@@ -2,13 +2,18 @@ import { useState } from "react";
 import LoginPage from "./components/LoginPage";
 import CreateAccountPage from "./components/CreateAccountPage";
 import ForgotPasswordPage from "./components/ForgotPasswordPage";
-import PatientDashboard from "./components/PatientDashboard";
-import AdminDashboard from "./components/AdminDashboard";
+import ClinicHomePage from "./components/ClinicHomePage";
+import BookingPage from "./components/BookingPage";
 
 export default function App() {
-  const [page, setPage] = useState("login");
+  const [page, setPage] = useState("home"); // visitors can book without logging in
   const [resetId, setResetId] = useState("");
-  const [patient, setPatient] = useState(null);
+  const [bookingService, setBookingService] = useState("consultation");
+
+  const goTo = (next) => {
+    window.scrollTo(0, 0);
+    setPage(next);
+  };
 
   // Sends the new account to your server.
   const register = async (account) => {
@@ -20,66 +25,40 @@ export default function App() {
     const data = await response?.json().catch(() => null);
     if (!response?.ok) return alert(data?.message || "Could not reach the server.");
     alert("Account created. You can now log in.");
-    setPatient(account);
-    setPage("login");
+    goTo("login");
   };
 
+  if (page === "booking") {
+    return <BookingPage serviceId={bookingService} onBack={() => goTo("home")} />;
+  }
+
   if (page === "register") {
-    return (
-      <CreateAccountPage
-        onSubmit={register}
-        onBackToLogin={() => setPage("login")}
-      />
-    );
+    return <CreateAccountPage onSubmit={register} onBackToLogin={() => goTo("login")} />;
   }
 
   if (page === "forgot") {
-    return (
-      <ForgotPasswordPage
-        idNumber={resetId}
-        onBackToLogin={() => setPage("login")}
-      />
-    );
+    return <ForgotPasswordPage idNumber={resetId} onBackToLogin={() => goTo("login")} />;
   }
 
-  if (page === "home") {
+  if (page === "login") {
     return (
-      <PatientDashboard
-        patient={patient}
-        onLogout={() => {
-          setPatient(null);
-          setPage("login");
-        }}
-      />
-    );
-  }
-
-  if (page === "admin") {
-    return (
-      <AdminDashboard
-        onLogout={() => {
-          setPatient(null);
-          setPage("login");
+      <LoginPage
+        onLogin={() => goTo("home")}
+        onCreateAccount={() => goTo("register")}
+        onForgotPassword={(id) => {
+          setResetId(id);
+          goTo("forgot");
         }}
       />
     );
   }
 
   return (
-    <LoginPage
-      onLogin={(login) => {
-        setPatient((current) => ({
-          idNumber: login.idNumber,
-          fullName: current?.idNumber === login.idNumber ? current.fullName : "Profile",
-          email: current?.idNumber === login.idNumber ? current.email : "",
-          phone: current?.idNumber === login.idNumber ? current.phone : "",
-        }));
-        setPage(login.role === "admin" ? "admin" : "home");
-      }}
-      onCreateAccount={() => setPage("register")}
-      onForgotPassword={(id) => {
-        setResetId(id);
-        setPage("forgot");
+    <ClinicHomePage
+      onLogin={() => goTo("login")}
+      onBook={(serviceId) => {
+        setBookingService(serviceId);
+        goTo("booking");
       }}
     />
   );

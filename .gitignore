@@ -26,3 +26,4 @@ dist-ssr
 .env
 node_modules
 server/users.json
+server/bookings*.json

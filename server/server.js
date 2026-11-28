@@ -1,3 +1,4 @@
+import bookingRoutes from "./bookings.js";
 import express from "express";
 import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
@@ -43,7 +44,7 @@ app.post("/api/forgot-password", async (req, res) => {
     sends: [...sends, now], expiresAt: now + 10 * MINUTE, attempts: 0, otpHash: sha256(otp),
   });
 
-  // Only registered emails get a code, but the reply is the same for everyone.
+
   if (users.has(email)) {
     const { error } = await resend.emails.send({
       from: MAIL_FROM,
@@ -103,3 +104,5 @@ app.use((error, req, res, next) => {
 });
 
 app.listen(PORT, () => console.log(`Server running on http://localhost:${PORT}`));
+app.use(express.json());
+app.use("/api", bookingRoutes);
