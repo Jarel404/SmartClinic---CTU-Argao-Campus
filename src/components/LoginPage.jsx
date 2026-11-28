@@ -2,10 +2,18 @@ import { useState } from "react";
 import logo from "../assets/CTU Logo.png";
 const LOGO = logo;
 
+const STAFF_ROLES = [
+  { value: "admin", label: "Admin" },
+  { value: "secretary", label: "Secretary" },
+  { value: "nurse", label: "Nurse" },
+  { value: "doctor", label: "Doctor" },
+];
+
 export default function LoginPage({ onLogin, onForgotPassword, onCreateAccount }) {
   const [idNumber, setIdNumber] = useState("");
   const [password, setPassword] = useState("");
   const [isAdmin, setIsAdmin] = useState(false);
+  const [staffRole, setStaffRole] = useState("admin");
   const [message, setMessage] = useState("");
 
   // Runs the function passed in by the parent, or shows a note if there is none yet.
@@ -23,13 +31,14 @@ export default function LoginPage({ onLogin, onForgotPassword, onCreateAccount }
     setMessage("");
     run(
       onLogin,
-      { idNumber: idNumber.trim(), password, role: isAdmin ? "admin" : "user" },
+      { idNumber: idNumber.trim(), password, role: isAdmin ? staffRole : "user" },
       "Login is not connected yet."
     );
   };
 
   const switchRole = () => {
     setIsAdmin(!isAdmin);
+    setStaffRole("admin");
     setIdNumber("");
     setPassword("");
     setMessage("");
@@ -62,6 +71,18 @@ export default function LoginPage({ onLogin, onForgotPassword, onCreateAccount }
         </p>
 
         <form onSubmit={handleSubmit} noValidate>
+          {isAdmin && (
+            <>
+              <label htmlFor="staffRole">Role</label>
+              <select id="staffRole" value={staffRole}
+                onChange={(e) => setStaffRole(e.target.value)}>
+                {STAFF_ROLES.map((r) => (
+                  <option key={r.value} value={r.value}>{r.label}</option>
+                ))}
+              </select>
+            </>
+          )}
+
           <label htmlFor="idNumber">ID Number</label>
           <input id="idNumber" type="text" autoComplete="username"
             placeholder="Enter your ID number"
@@ -130,11 +151,11 @@ body { margin: 0; }
 .login-sub { margin: 0 0 28px; font-size: 14px; color: #5f6670; }
 .login form { display: flex; flex-direction: column; text-align: left; }
 .login label { margin-bottom: 8px; font-size: 12px; font-weight: 700; text-transform: uppercase; }
-.login input {
+.login input, .login select {
   width: 100%; margin-bottom: 20px; padding: 13px 14px; font: inherit; font-size: 15px;
   color: #1b1d21; background: #fff; border: 1.5px solid #d8dce1; border-radius: 4px;
 }
-.login input:focus { outline: none; border-color: #0b72e7; box-shadow: 0 0 0 3px #0b72e733; }
+.login input:focus, .login select:focus { outline: none; border-color: #0b72e7; box-shadow: 0 0 0 3px #0b72e733; }
 .login button { font-family: inherit; cursor: pointer; }
 .login button:focus-visible { outline: 3px solid #0b72e7; outline-offset: 2px; }
 .login-link { padding: 0; border: 0; background: none; color: #0867c9; font-size: 13px; font-weight: 700; }
