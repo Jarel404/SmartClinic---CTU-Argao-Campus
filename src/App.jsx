@@ -6,6 +6,7 @@ import ForgotPasswordPage from "./components/ForgotPasswordPage";
 import ClinicHomePage from "./components/ClinicHomePage";
 import BookingPage from "./components/BookingPage";
 import PatientDashboard from "./components/PatientDashboard";
+import ViewProfile from "./components/ViewProfile";
 import AdminDashboard from "./components/AdminDashboard";
 
 export default function App() {
@@ -78,9 +79,19 @@ export default function App() {
     goTo("login");
   };
 
+  const startBooking = (serviceId) => {
+    setBookingService(serviceId);
+    goTo("booking");
+  };
+
   // Booking page
   if (page === "booking") {
-    return <BookingPage serviceId={bookingService} onBack={() => goTo("home")} />;
+    return (
+      <BookingPage
+        serviceId={bookingService}
+        onBack={() => goTo(patient ? "patient" : "home")}
+      />
+    );
   }
 
   // Create account page
@@ -95,7 +106,31 @@ export default function App() {
 
   // Patient dashboard
   if (page === "patient") {
-    return <PatientDashboard patient={patient} onLogout={logout} />;
+    return (
+      <PatientDashboard
+        patient={patient}
+        onLogout={logout}
+        onViewProfile={() => goTo("profile")}
+        onBook={startBooking}
+      />
+    );
+  }
+
+  // View profile page
+  if (page === "profile") {
+    return (
+      <ViewProfile
+        patient={patient}
+        onBack={() => goTo("patient")}
+        onLogout={logout}
+        onSaveProfile={setPatient}
+        onChangePassword={() => {
+          setResetId(patient.idNumber);
+          setPatient(null);
+          goTo("forgot");
+        }}
+      />
+    );
   }
 
   // Staff dashboard
@@ -121,10 +156,7 @@ export default function App() {
   return (
     <ClinicHomePage
       onLogin={() => goTo("login")}
-      onBook={(serviceId) => {
-        setBookingService(serviceId);
-        goTo("booking");
-      }}
+      onBook={startBooking}
     />
   );
 }

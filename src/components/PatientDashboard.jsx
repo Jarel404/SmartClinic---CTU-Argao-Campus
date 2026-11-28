@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import headerLogo from "../assets/CTU Logo.png";
 import ClinicInfo from "./ClinicInfo";
 import PriorityLane from "./PriorityLane";
@@ -151,32 +151,42 @@ function Carousel() {
   );
 }
 
-export default function LandingPage({ patient, onLogout }) {
+// Default picture shown until patients can upload their own.
+function Avatar({ large, src }) {
+  return (
+    <span className={large ? "profile-avatar large" : "profile-avatar"} aria-hidden="true">
+      {src ? <img src={src} alt="" /> : (
+        <svg viewBox="0 0 40 40">
+          <circle cx="20" cy="15.5" r="7.5" />
+          <path d="M5.5 40c0-9 6.5-14.5 14.5-14.5S34.5 31 34.5 40z" />
+        </svg>
+      )}
+    </span>
+  );
+}
+
+export default function LandingPage({ patient, onLogout, onViewProfile, onBook }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [activeId, setActiveId] = useState(SERVICES[0].id);
   const service = SERVICES.find((s) => s.id === activeId);
   const patientName = patient?.fullName || "Profile";
-  const patientInitial = patientName.trim().charAt(0).toUpperCase() || "P";
+  const profileRef = useRef(null);
 
+  // Close the profile menu with Escape or by clicking anywhere else.
   useEffect(() => {
-    const closeMenu = (event) => {
-      if (event.key === "Escape") {
-        setProfileOpen(false);
-        setProfileModalOpen(false);
-      }
+    if (!profileOpen) return;
+    const onKey = (event) => event.key === "Escape" && setProfileOpen(false);
+    const onPointer = (event) => {
+      if (!profileRef.current?.contains(event.target)) setProfileOpen(false);
     };
-    document.addEventListener("keydown", closeMenu);
-    return () => document.removeEventListener("keydown", closeMenu);
-  }, []);
-
-  useEffect(() => {
-    document.body.style.overflow = profileModalOpen ? "hidden" : "";
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
     return () => {
-      document.body.style.overflow = "";
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
     };
-  }, [profileModalOpen]);
+  }, [profileOpen]);
 
   return (
     <div className="lp" id="home">
@@ -198,31 +208,39 @@ export default function LandingPage({ patient, onLogout }) {
             {NAV.map(([label, id]) => (
               <a key={id} href={`#${id}`} onClick={() => setMenuOpen(false)}>{label}</a>
             ))}
-            <div className="profile-menu">
+            <div className="profile-menu" ref={profileRef}>
               <button
                 type="button"
                 className="profile-trigger"
                 aria-expanded={profileOpen}
-                aria-haspopup="menu"
                 onClick={() => setProfileOpen((open) => !open)}
               >
-                <span className="profile-avatar" aria-hidden="true">{patientInitial}</span>
+                <Avatar src={patient?.photoUrl} />
                 <span className="profile-name">{patientName}</span>
-                <span className="profile-chevron" aria-hidden="true">{profileOpen ? "▲" : "▼"}</span>
+                <svg className="profile-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
               </button>
               {profileOpen && (
-                <div className="profile-dropdown" role="menu">
-                  <button type="button" role="menuitem" onClick={() => {
+                <div className="profile-dropdown">
+                  <div className="profile-card">
+                    <Avatar large src={patient?.photoUrl} />
+                    <div>
+                      <strong>{patientName === "Profile" ? "My account" : patientName}</strong>
+                      <small>{patient?.idNumber ? `ID ${patient.idNumber}` : "Patient"}</small>
+                    </div>
+                  </div>
+                  <button type="button" onClick={() => {
                     setProfileOpen(false);
-                    setProfileModalOpen(true);
+                    onViewProfile?.();
                   }}>
-                    <span aria-hidden="true">👤</span> View Profile
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0" /></svg>
+                    View Profile
                   </button>
-                  <button type="button" role="menuitem" className="logout-action" onClick={() => {
+                  <button type="button" className="logout-action" onClick={() => {
                     setProfileOpen(false);
                     onLogout?.();
                   }}>
-                    <span aria-hidden="true">↪</span> Log Out
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg>
+                    Log Out
                   </button>
                 </div>
               )}
@@ -230,31 +248,6 @@ export default function LandingPage({ patient, onLogout }) {
           </nav>
         </div>
       </header>
-
-      {profileModalOpen && (
-        <div className="profile-modal-backdrop" role="presentation" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setProfileModalOpen(false);
-        }}>
-          <section className="profile-modal" role="dialog" aria-modal="true" aria-labelledby="profile-title">
-            <button type="button" className="profile-modal-close" aria-label="Close patient profile"
-              onClick={() => setProfileModalOpen(false)}>×</button>
-            <div className="profile-modal-header">
-              <span className="profile-modal-avatar" aria-hidden="true">{patientInitial}</span>
-              <div>
-                <p>Patient Profile</p>
-                <h2 id="profile-title">{patientName}</h2>
-              </div>
-            </div>
-            <dl className="profile-details">
-              <div><dt>Full Name</dt><dd>{patientName}</dd></div>
-              <div><dt>ID Number</dt><dd>{patient?.idNumber || "Not available"}</dd></div>
-              <div><dt>Email Address</dt><dd>{patient?.email || "Not available"}</dd></div>
-              <div><dt>Phone Number</dt><dd>{patient?.phone || "Not available"}</dd></div>
-              <div><dt>Account Type</dt><dd>Patient</dd></div>
-            </dl>
-          </section>
-        </div>
-      )}
 
       <main>
         <section className="hero">
@@ -269,7 +262,7 @@ export default function LandingPage({ patient, onLogout }) {
         </aside>
 
         <section className="wrap services" id="services">
-          <ClinicServices />
+          <ClinicServices onBook={onBook} />
         </section>
       </main>
 
@@ -320,27 +313,29 @@ body { margin: 0; }
 .lp .links a { display: flex; align-items: center; height: 36px; color: var(--navy); font-weight: 500; line-height: 36px; text-decoration: none; }
 .lp .links a:hover { color: var(--blue-text); text-decoration: underline; }
 .lp .menu-btn { display: none; padding: 6px 14px; background: #fff; border: 1px solid var(--line); border-radius: 8px; color: var(--navy); }
-.lp .profile-menu { position: relative; display: flex; align-items: center; height: 36px; }
-.lp .profile-trigger { display: flex; align-items: center; gap: 6px; height: 36px; padding: 4px 6px; border: 0; border-radius: 8px; background: transparent; color: var(--navy); line-height: 36px; }
-.lp .profile-trigger:hover { background: #eef6ff; }
-.lp .profile-avatar { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: var(--blue); color: #fff; font-size: .78rem; font-weight: 700; }
-.lp .profile-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; font-weight: 500; line-height: 28px; }
-.lp .profile-chevron { margin-left: 1px; color: var(--muted); font-size: .62rem; line-height: 28px; }
-.lp .profile-dropdown { position: absolute; top: calc(100% + 8px); right: 0; width: 155px; padding: 5px; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(12, 45, 87, .14); }
-.lp .profile-dropdown button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--navy); text-align: left; font-size: .88rem; font-weight: 600; }
-.lp .profile-dropdown button:hover { background: #eef6ff; }
-.lp .profile-dropdown .logout-action { color: #b3261e; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; margin-top: 4px; }
-.lp .profile-modal-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 20px; background: rgba(12, 45, 87, .48); }
-.lp .profile-modal { position: relative; width: min(520px, 100%); max-height: calc(100vh - 40px); overflow-y: auto; padding: 28px; border-radius: 18px; background: #fff; box-shadow: 0 24px 60px rgba(12, 45, 87, .24); }
-.lp .profile-modal-close { position: absolute; top: 12px; right: 12px; width: 36px; height: 36px; border: 0; border-radius: 50%; background: #eef3f8; color: var(--navy); font-size: 24px; line-height: 1; }
-.lp .profile-modal-header { display: flex; align-items: center; gap: 16px; padding-right: 36px; }
-.lp .profile-modal-avatar { flex: 0 0 62px; width: 62px; height: 62px; display: grid; place-items: center; border-radius: 50%; background: var(--blue); color: #fff; font-size: 1.5rem; font-weight: 700; }
-.lp .profile-modal-header p { margin: 0 0 2px; color: var(--muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; }
-.lp .profile-modal-header h2 { margin: 0; overflow-wrap: anywhere; }
-.lp .profile-details { margin: 24px 0 0; }
-.lp .profile-details div { display: grid; grid-template-columns: 150px 1fr; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line); }
-.lp .profile-details dt { color: var(--muted); font-size: .88rem; }
-.lp .profile-details dd { margin: 0; color: var(--navy); font-weight: 600; overflow-wrap: anywhere; }
+.lp .profile-menu { position: relative; display: flex; align-items: center; }
+.lp .profile-trigger { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px 0 5px; border: 1px solid var(--line); border-radius: 30px; background: #fff; color: var(--navy); line-height: 1; transition: border-color .2s, box-shadow .2s, background .2s; }
+.lp .profile-trigger:hover, .lp .profile-trigger[aria-expanded="true"] { border-color: var(--blue); background: #f5f9ff; box-shadow: 0 0 0 3px #0b72e71f; }
+.lp .profile-trigger:focus-visible { outline: 3px solid #0b72e7; outline-offset: 2px; }
+.lp .profile-avatar { position: relative; flex: none; width: 34px; height: 34px; }
+.lp .profile-avatar svg { display: block; width: 100%; height: 100%; border-radius: 50%; background: linear-gradient(150deg, #0b72e7, #0c2d57); fill: #fff; }
+.lp .profile-avatar::after { content: ""; position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border: 2px solid #fff; border-radius: 50%; background: #1faa59; }
+.lp .profile-avatar img { display: block; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.lp .profile-avatar.large { width: 46px; height: 46px; }
+.lp .profile-name { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .88rem; font-weight: 600; line-height: 1.5; }
+.lp .profile-chevron { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--muted); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; transition: transform .25s; }
+.lp .profile-trigger[aria-expanded="true"] .profile-chevron { transform: rotate(180deg); }
+.lp .profile-dropdown { position: absolute; z-index: 20; top: calc(100% + 10px); right: 0; width: 250px; padding: 8px; background: #fff; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 16px 36px rgba(12, 45, 87, .18); transform-origin: top right; animation: profile-pop .22s ease; }
+.lp .profile-card { display: flex; align-items: center; gap: 12px; padding: 8px 8px 14px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
+.lp .profile-card div { display: flex; flex-direction: column; min-width: 0; line-height: 1.4; }
+.lp .profile-card strong { color: var(--navy); font-size: .9rem; overflow-wrap: anywhere; }
+.lp .profile-card small { color: var(--muted); font-size: .76rem; overflow-wrap: anywhere; }
+.lp .profile-dropdown button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 0; border-radius: 10px; background: transparent; color: var(--navy); text-align: left; white-space: nowrap; font-size: .88rem; font-weight: 600; transition: background .2s, padding .2s; }
+.lp .profile-dropdown button:hover { padding-left: 16px; background: #eef6ff; }
+.lp .profile-dropdown button svg { flex: none; width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.lp .profile-dropdown .logout-action { color: #b3261e; }
+.lp .profile-dropdown .logout-action:hover { background: #fdf0ee; }
+@keyframes profile-pop { from { opacity: 0; transform: translateY(-8px) scale(.95); } }
 
 .lp .hero { background: var(--mist); padding-block: 48px; }
 .lp .hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px; align-items: center; }
@@ -400,9 +395,9 @@ body { margin: 0; }
   .lp .links.open { display: flex; }
   .lp .profile-menu { width: 100%; }
   .lp .profile-trigger { width: 100%; }
-  .lp .profile-name { max-width: none; flex: 1; text-align: left; }
+  .lp .profile-menu { flex-direction: column; align-items: stretch; }
+  .lp .profile-name { max-width: none; flex: 1; min-width: 0; text-align: left; }
   .lp .profile-dropdown { position: static; width: 100%; margin-top: 8px; box-shadow: none; }
-  .lp .profile-details div { grid-template-columns: 1fr; gap: 2px; }
   .lp .hero-grid { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .lp .tabs { grid-template-columns: repeat(2, 1fr); }
   .lp .facts, .lp .reqs { grid-template-columns: 1fr; }
@@ -410,5 +405,7 @@ body { margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .lp .slide { transition: none; }
+  .lp .profile-dropdown { animation: none; }
+  .lp .profile-dropdown button, .lp .profile-chevron { transition: none; }
 }
 `;
