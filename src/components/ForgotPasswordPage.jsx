@@ -1,13 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import AuthLayout, { Button, Field, Icon } from "./AuthLayout";
 
-/* TO ADD YOUR LOGO:
-   1. Put your image in src/assets (example: logo.png).
-   2. Remove the // from the import line below.
-   3. Change "const LOGO = null;" to "const LOGO = logo;" */
-// import logo from "../assets/logo.png";
-const LOGO = null;
-
-// Talks to your own server, never directly to Authentica.
+// Talks to your own server, never directly to the email service.
 async function api(path, body) {
   const response = await fetch(`/api/${path}`, {
     method: "POST",
@@ -32,16 +26,20 @@ export default function ForgotPasswordPage({ idNumber, onBackToLogin }) {
   const [confirm, setConfirm] = useState("");
   const [resetToken, setResetToken] = useState("");
   const [message, setMessage] = useState("");
+  const [failed, setFailed] = useState(false); // red text for errors
   const [busy, setBusy] = useState(false);
+  const [beat, setBeat] = useState(0);
 
   // Shows a loading state and any error while a request runs.
   const run = async (task) => {
     setBusy(true);
     setMessage("");
+    setFailed(false);
     try {
       await task();
     } catch (error) {
       setMessage(error.message);
+      setFailed(true);
     } finally {
       setBusy(false);
     }
@@ -71,122 +69,120 @@ export default function ForgotPasswordPage({ idNumber, onBackToLogin }) {
         setStep("password");
       });
     }
-    if (password !== confirm) return setMessage("Passwords do not match.");
+    if (password !== confirm) {
+      setFailed(true);
+      return setMessage("Passwords do not match.");
+    }
     return run(async () => {
       await api("reset-password", { idNumber, resetToken, password });
       setStep("done");
     });
   };
 
-  const field = (id, label, value, setValue, props) => (
-    <>
-      <label htmlFor={id}>{label}</label>
-      <input id={id} value={value} onChange={(e) => setValue(e.target.value)} required {...props} />
-    </>
-  );
+  const type = (setter) => (e) => {
+    setter(e.target.value);
+    setBeat((b) => b + 1);
+  };
+  const backToLogin = () =>
+    onBackToLogin ? onBackToLogin() : setMessage("Log in is not connected yet.");
+  const stepNumber = { otp: 1, password: 2, done: 3 }[step];
 
   return (
-    <main className="login">
-      <style>{css}</style>
+    <AuthLayout panelSide="left" beat={beat} panel={<LockPanel step={stepNumber} />}>
+      {step === "done" ? (
+        <div className="au-done" role="status">
+          <span className="au-done-mark"><Icon name="check" size={42} /></span>
+          <header className="au-head">
+            <h1>{TITLES.done[0]}</h1>
+            <p>{TITLES.done[1]}</p>
+          </header>
+          <Button icon="arrow" onClick={backToLogin}>Back to log in</Button>
+        </div>
+      ) : (
+        <>
+          <header className="au-head" key={step}>
+            <h1>{TITLES[step][0]}</h1>
+            <p>{TITLES[step][1]}</p>
+          </header>
 
-      <div className="login-card">
-        {LOGO ? (
-          <img className="login-logo" src={LOGO} alt="SmartClinic logo" />
-        ) : (
-          <div className="login-avatar" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="38" height="38" fill="currentColor">
-              <circle cx="12" cy="7" r="4.5" />
-              <path d="M3 20c0-4 4-6.5 9-6.5s9 2.5 9 6.5v1H3z" />
-            </svg>
-          </div>
-        )}
-
-        <p className="login-brand">SmartClinic</p>
-        <p className="login-campus">CTU Argao Campus Clinic</p>
-
-        <h1>{TITLES[step][0]}</h1>
-        <p className="login-sub">{TITLES[step][1]}</p>
-
-        {step !== "done" && (
-          <form onSubmit={handleSubmit} noValidate>
-            {step === "otp" && field("otp", "Verification Code", otp, setOtp,
-              { inputMode: "numeric", autoComplete: "one-time-code", maxLength: 8, placeholder: "Enter the code" })}
+          <form onSubmit={handleSubmit} noValidate key={`${step}-form`}>
+            {step === "otp" && (
+              <Field id="otp" label="Verification Code" icon="key" inputMode="numeric" autoComplete="one-time-code"
+                maxLength={8} placeholder="Enter the code" value={otp} onChange={type(setOtp)} />
+            )}
 
             {step === "password" && (
               <>
-                {field("password", "New Password", password, setPassword,
-                  { type: "password", autoComplete: "new-password", placeholder: "Enter new password" })}
-                {field("confirm", "Confirm Password", confirm, setConfirm,
-                  { type: "password", autoComplete: "new-password", placeholder: "Re-enter new password" })}
+                <Field id="password" label="New Password" icon="lock" type="password" autoComplete="new-password"
+                  placeholder="Enter new password" value={password} onChange={type(setPassword)} />
+                <Field id="confirm" label="Confirm Password" icon="lock" type="password" autoComplete="new-password"
+                  placeholder="Re-enter new password" value={confirm} onChange={type(setConfirm)} />
               </>
             )}
 
-            <p className="login-message" role="alert">{message}</p>
+            <p className={failed ? "au-message" : "au-message info"} role="alert">{message && <span key={message}>{message}</span>}</p>
 
-            <button type="submit" className="login-btn primary" disabled={busy}>
-              {busy ? "Please wait..." : { otp: "Verify code", password: "Save password" }[step]}
-            </button>
+            <Button type="submit" icon="arrow" busy={busy}>
+              {busy ? "Please wait" : { otp: "Verify code", password: "Save password" }[step]}
+            </Button>
           </form>
-        )}
 
-        <div className="login-footer">
-          {step === "otp" && (
-            <button type="button" className="login-link" disabled={busy} onClick={sendCode}>
-              Resend code
-            </button>
-          )}
-          <button type="button" className="login-link"
-            onClick={() => onBackToLogin ? onBackToLogin() : setMessage("Log in is not connected yet.")}>
-            Back to log in
-          </button>
-        </div>
-      </div>
+          <div className="au-foot">
+            {step === "otp" && (
+              <button type="button" className="au-link" disabled={busy} onClick={sendCode}>Resend code</button>
+            )}
+            <button type="button" className="au-link" onClick={backToLogin}>Back to log in</button>
+          </div>
+        </>
+      )}
+    </AuthLayout>
+  );
+}
 
-      <p className="login-about">SmartClinic: a digital clinic management system</p>
-    </main>
+// Left side: a lock that opens when the password has been changed.
+function LockPanel({ step }) {
+  const steps = ["Verify your code", "Set a new password", "Back to your account"];
+  return (
+    <>
+      <style>{css}</style>
+      <h2>{step === 3 ? "You're all set!" : "Let's get you back in"}</h2>
+      <svg className={step === 3 ? "fp-lock open" : "fp-lock"} viewBox="0 0 120 140" aria-hidden="true">
+        <path className="shackle" d="M32 64V42a28 28 0 0 1 56 0v22" />
+        <rect x="16" y="60" width="88" height="70" rx="16" />
+        <circle cx="60" cy="90" r="9" />
+        <path className="slot" d="M60 94v16" />
+      </svg>
+      <ol className="fp-steps">
+        {steps.map((name, i) => {
+          const state = i + 1 < step || step === 3 ? "done" : i + 1 === step ? "now" : "";
+          return (
+            <li key={name} className={state} aria-current={state === "now" ? "step" : undefined}>
+              <span>{state === "done" ? <Icon name="check" size={14} /> : i + 1}</span>{name}
+            </li>
+          );
+        })}
+      </ol>
+    </>
   );
 }
 
 const css = `
-@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap');
-body { margin: 0; }
-.login {
-  box-sizing: border-box; width: 100%; min-height: 100vh;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px 16px;
-  background: #f3f6f6; color: #1b1d21; text-align: center;
-  font-family: 'Poppins', system-ui, sans-serif;
+.fp-lock { flex: none; width: clamp(100px, 22vh, 160px); height: auto; margin: 10px 0; overflow: visible; animation: fp-swing 4s ease-in-out infinite; }
+.fp-lock .shackle { fill: none; stroke: #fff; stroke-width: 12; stroke-linecap: round; transform-origin: 88px 60px; transition: transform .7s cubic-bezier(.3, 1.6, .5, 1); }
+.fp-lock.open .shackle { transform: translateY(-14px) rotate(32deg); }
+.fp-lock rect { fill: #ffc933; }
+.fp-lock circle { fill: #0c2d57; }
+.fp-lock .slot { stroke: #0c2d57; stroke-width: 8; stroke-linecap: round; }
+.fp-steps { display: grid; gap: 8px; width: min(320px, 100%); margin: 0; padding: 0; list-style: none; text-align: left; }
+.fp-steps li { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid #ffffff33; border-radius: 12px; font-size: .82rem; font-weight: 600; opacity: .7; transition: all .3s; }
+.fp-steps li.now { background: #ffffff26; border-color: #ffc933; opacity: 1; transform: scale(1.04); }
+.fp-steps li.done { opacity: 1; }
+.fp-steps span { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: #ffffff2b; font-size: .76rem; }
+.fp-steps li.now span { background: #ffc933; color: #0c2d57; }
+.fp-steps li.done span { background: #1faa59; animation: au-pop .4s ease; }
+@keyframes fp-swing { 25% { transform: rotate(-4deg); } 75% { transform: rotate(4deg); } }
+@media (max-width: 860px) {
+  .fp-lock { width: 64px; margin: 4px 0; }
+  .fp-steps { display: none; }
 }
-.login *, .login *::before, .login *::after { box-sizing: border-box; }
-.login-card {
-  width: 100%; max-width: 420px; background: #fff; border-radius: 18px;
-  padding: 32px clamp(24px, 7vw, 52px) 24px;
-  box-shadow: 0 8px 30px rgba(20, 40, 60, .07);
-}
-.login-avatar {
-  width: 80px; height: 80px; margin: 0 auto 12px; border-radius: 50%;
-  border: 2px solid #0b72e7; color: #0b72e7; display: grid; place-items: center;
-}
-.login-logo { display: block; width: 96px; height: 96px; margin: 0 auto 12px; object-fit: contain; }
-.login-brand { margin: 0; font-size: 26px; font-weight: 800; color: #0867c9; }
-.login-campus { margin: 0 0 20px; padding-bottom: 20px; font-size: 13px; color: #5f6670; border-bottom: 1px solid #e6e9ed; }
-.login h1 { margin: 0 0 8px; font-size: 22px; line-height: 1.2; color: #1b1d21; }
-.login-sub { margin: 0 0 28px; font-size: 14px; color: #5f6670; }
-.login form { display: flex; flex-direction: column; text-align: left; }
-.login label { display: block; margin-bottom: 8px; font-size: 12px; font-weight: 700; text-transform: uppercase; }
-.login input {
-  width: 100%; margin-bottom: 16px; padding: 13px 14px; font: inherit; font-size: 15px;
-  color: #1b1d21; background: #fff; border: 1.5px solid #d8dce1; border-radius: 4px;
-}
-.login input:focus { outline: none; border-color: #0b72e7; box-shadow: 0 0 0 3px #0b72e733; }
-.login button { font-family: inherit; cursor: pointer; }
-.login button:focus-visible { outline: 3px solid #0b72e7; outline-offset: 2px; }
-.login-link { padding: 0; border: 0; background: none; color: #0867c9; font-size: 13px; font-weight: 700; }
-.login-link:hover { text-decoration: underline; }
-.login-message { min-height: 20px; margin: 8px 0; font-size: 13px; line-height: 20px; text-align: center; color: #b3261e; }
-.login-btn { padding: 14px; border-radius: 8px; border: 1.5px solid #0b72e7; font-size: 14px; font-weight: 700; }
-.login-btn.primary { background: #0b72e7; color: #fff; text-transform: uppercase; box-shadow: 0 6px 16px #0b72e740; }
-.login button:disabled { opacity: .6; cursor: wait; }
-.login-btn.primary:hover { background: #085fc2; }
-.login-footer { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 24px 0 0; font-size: 13px; color: #5f6670; }
-.login-about { margin: 16px 0 0; font-size: 12px; color: #5f6670; }
 `;

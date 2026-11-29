@@ -8,6 +8,19 @@ import BookingPage from "./components/BookingPage";
 import PatientDashboard from "./components/PatientDashboard";
 import ViewProfile from "./components/ViewProfile";
 import AdminDashboard from "./components/AdminDashboard";
+import { PageCurtain, usePageTransition } from "./components/PageTransition";
+
+const ACCOUNT_PAGES = ["login", "register", "forgot"];
+
+// Text shown on the animated screen while changing pages.
+function transitionLabel(from, to) {
+  if (to === "login") return ["patient", "profile", "admin"].includes(from) ? "Logging you out" : "Opening log in";
+  if (to === "register") return "Setting up your new account";
+  if (to === "forgot") return "Opening password reset";
+  if (to === "patient") return "Welcome back!";
+  if (to === "admin") return "Opening the staff workspace";
+  return from === "login" ? "Entering as guest" : "Going to the home page";
+}
 
 export default function App() {
   const [page, setPage] = useState("home"); // visitors can book without logging in
@@ -15,10 +28,13 @@ export default function App() {
   const [bookingService, setBookingService] = useState("consultation");
   const [patient, setPatient] = useState(null);
   const [staff, setStaff] = useState(null);
+  const [registered, setRegistered] = useState(null); // details from Create Account
+  const [navigate, curtain] = usePageTransition(setPage);
 
-  const goTo = (next) => {
-    window.scrollTo(0, 0);
-    setPage(next);
+  // "apply" updates user data at the moment the next page appears.
+  const goTo = (next, apply) => {
+    const animated = ACCOUNT_PAGES.includes(page) || ACCOUNT_PAGES.includes(next);
+    navigate(next, { apply, label: animated ? transitionLabel(page, next) : null });
   };
 
   // Register patient account
@@ -34,129 +50,127 @@ export default function App() {
     const data = await response?.json().catch(() => null);
 
     if (!response?.ok) {
-      alert(data?.message || "Could not reach the server.");
-      return;
+      return { ok: false, message: data?.message || "Could not reach the server." };
     }
-
-    alert("Account created. You can now log in.");
 
     // Keep the profile details for the dashboard (not the password).
     const { idNumber, fullName, email, phone } = account;
-    setPatient({ idNumber, fullName, email, phone });
-    goTo("login");
+    setRegistered({ idNumber, fullName, email, phone });
+    return { ok: true };
   };
 
   const handleLogin = (login) => {
     // Patient login
     if (login.role === "user") {
-      setPatient((current) => {
-        const known = current?.idNumber === login.idNumber ? current : null;
-        return {
-          idNumber: login.idNumber,
-          fullName: known ? known.fullName : "Profile",
-          email: known ? known.email : "",
-          phone: known ? known.phone : "",
-        };
+      const known = registered?.idNumber === login.idNumber ? registered : null;
+      goTo("patient", () => {
+        setPatient(known || { idNumber: login.idNumber, fullName: "Profile", email: "", phone: "" });
+        setStaff(null);
       });
-      setStaff(null);
-      goTo("patient");
     }
     // Admin, Secretary, Nurse, or Doctor login
     else {
-      setStaff({
-        idNumber: login.idNumber,
-        name: login.idNumber,
-        role: login.role,
+      goTo("admin", () => {
+        setStaff({ idNumber: login.idNumber, name: login.idNumber, role: login.role });
+        setPatient(null);
       });
-      setPatient(null);
-      goTo("admin");
     }
   };
 
-  const logout = () => {
+  const clearUser = () => {
     setPatient(null);
     setStaff(null);
-    goTo("login");
   };
+
+  const logout = () => goTo("login", clearUser);
 
   const startBooking = (serviceId) => {
     setBookingService(serviceId);
     goTo("booking");
   };
 
-  // Booking page
-  if (page === "booking") {
+  const renderPage = () => {
+    // Booking page
+    if (page === "booking") {
+      return (
+        <BookingPage
+          serviceId={bookingService}
+          onBack={() => goTo(patient ? "patient" : "home")}
+        />
+      );
+    }
+
+    // Create account page
+    if (page === "register") {
+      return <CreateAccountPage onSubmit={register} onBackToLogin={() => goTo("login")} />;
+    }
+
+    // Forgot password page
+    if (page === "forgot") {
+      return <ForgotPasswordPage idNumber={resetId} onBackToLogin={() => goTo("login")} />;
+    }
+
+    // Patient dashboard
+    if (page === "patient") {
+      return (
+        <PatientDashboard
+          patient={patient}
+          onLogout={logout}
+          onViewProfile={() => goTo("profile")}
+          onBook={startBooking}
+        />
+      );
+    }
+
+    // View profile page
+    if (page === "profile") {
+      return (
+        <ViewProfile
+          patient={patient}
+          onBack={() => goTo("patient")}
+          onLogout={logout}
+          onSaveProfile={setPatient}
+          onChangePassword={() => {
+            setResetId(patient.idNumber);
+            goTo("forgot", clearUser);
+          }}
+        />
+      );
+    }
+
+    // Staff dashboard
+    if (page === "admin") {
+      return <AdminDashboard currentUser={staff} onLogout={logout} />;
+    }
+
+    // Login page
+    if (page === "login") {
+      return (
+        <LoginPage
+          onLogin={handleLogin}
+          onCreateAccount={() => goTo("register")}
+          onContinueAsGuest={() => goTo("home", clearUser)}
+          onForgotPassword={(id) => {
+            setResetId(id);
+            goTo("forgot");
+          }}
+        />
+      );
+    }
+
+    // Public home page
     return (
-      <BookingPage
-        serviceId={bookingService}
-        onBack={() => goTo(patient ? "patient" : "home")}
-      />
-    );
-  }
-
-  // Create account page
-  if (page === "register") {
-    return <CreateAccountPage onSubmit={register} onBackToLogin={() => goTo("login")} />;
-  }
-
-  // Forgot password page
-  if (page === "forgot") {
-    return <ForgotPasswordPage idNumber={resetId} onBackToLogin={() => goTo("login")} />;
-  }
-
-  // Patient dashboard
-  if (page === "patient") {
-    return (
-      <PatientDashboard
-        patient={patient}
-        onLogout={logout}
-        onViewProfile={() => goTo("profile")}
+      <ClinicHomePage
+        onLogin={() => goTo("login")}
         onBook={startBooking}
       />
     );
-  }
+  };
 
-  // View profile page
-  if (page === "profile") {
-    return (
-      <ViewProfile
-        patient={patient}
-        onBack={() => goTo("patient")}
-        onLogout={logout}
-        onSaveProfile={setPatient}
-        onChangePassword={() => {
-          setResetId(patient.idNumber);
-          setPatient(null);
-          goTo("forgot");
-        }}
-      />
-    );
-  }
-
-  // Staff dashboard
-  if (page === "admin") {
-    return <AdminDashboard currentUser={staff} onLogout={logout} />;
-  }
-
-  // Login page
-  if (page === "login") {
-    return (
-      <LoginPage
-        onLogin={handleLogin}
-        onCreateAccount={() => goTo("register")}
-        onForgotPassword={(id) => {
-          setResetId(id);
-          goTo("forgot");
-        }}
-      />
-    );
-  }
-
-  // Public home page
   return (
-    <ClinicHomePage
-      onLogin={() => goTo("login")}
-      onBook={startBooking}
-    />
+    <>
+      {renderPage()}
+      <PageCurtain curtain={curtain} />
+    </>
   );
 }
