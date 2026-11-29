@@ -1,0 +1,78 @@
+# SmartClinic Backend Structure
+
+The backend is implemented in Python with FastAPI. Run commands from this
+directory. Install dependencies with `python -m pip install -r requirements.txt`,
+copy `.env.example` to `.env`, and start the API with:
+
+```powershell
+python -m app
+```
+
+Port `3001` matches the `/api` proxy in the Vite configuration. Set
+`RESEND_API_KEY` in `.env` to enable password-reset email delivery. Booking
+records are stored in `data/bookings.json` as demo storage.
+
+## Backend hierarchy
+
+```text
+Backend/
+|-- .env.example
+|-- .gitignore
+|-- backend-structure.md
+|-- requirements.txt
+|-- requirements-dev.txt
+|-- app/
+|   |-- __init__.py
+|   |-- __main__.py
+|   |-- main.py
+|   |-- api/
+|   |   |-- __init__.py
+|   |   |-- auth.py
+|   |   |-- bookings.py
+|   |-- core/
+|   |   |-- __init__.py
+|   |   |-- config.py
+|   |-- models/
+|   |   |-- __init__.py
+|   |   |-- auth.py
+|   |   |-- bookings.py
+|   |-- repositories/
+|   |   |-- __init__.py
+|   |   |-- booking_repository.py
+|   |-- services/
+|       |-- __init__.py
+|       |-- auth_service.py
+|       |-- booking_service.py
+|-- data/                       # Created as needed; ignored by Git
+|   |-- bookings.json           # Created after the first booking
+|-- tests/
+    |-- __init__.py
+    |-- test_bookings.py
+```
+
+## Responsibilities
+
+- `app/main.py`: creates the FastAPI application, mounts API routers, and formats
+  HTTP and request-validation errors.
+- `app/api/`: defines HTTP routes and request/response behavior.
+- `app/core/config.py`: loads environment variables and provides backend settings.
+- `app/models/`: Pydantic request models and shared enums.
+- `app/repositories/`: reads and writes persisted booking data.
+- `app/services/`: booking availability rules, booking creation, password-reset
+  flows, password hashing, and email delivery.
+- `data/`: local JSON demo storage; replace with a database before production.
+- `tests/`: API tests. Install `requirements-dev.txt` and run `pytest`.
+
+## API endpoints
+
+- `GET /api/calendar?month=YYYY-MM`: monthly availability summary.
+- `GET /api/availability?date=YYYY-MM-DD`: day schedule and time slots. The
+  equivalent `/api/availability/{date}` path form is also accepted.
+- `POST /api/bookings`: creates an appointment.
+- `POST /api/forgot-password`, `POST /api/verify-otp`, and
+  `POST /api/reset-password`: password reset flow.
+
+The current account store and password-reset tokens are in memory and disappear
+when the server restarts. The backend still needs persistent user storage and a
+registration endpoint before it can support the frontend account flow end to
+end.
