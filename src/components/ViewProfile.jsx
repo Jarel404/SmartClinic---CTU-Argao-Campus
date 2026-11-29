@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import headerLogo from "../assets/CTU Logo.png";
+import MyResults from "./MyResults";
 
 /* There is no database yet: changes are kept only while the patient stays
    logged in. Save them to your server inside onSaveProfile later. */
@@ -93,6 +94,8 @@ const ICONS = {
   logout: "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9",
   camera: "M4 8h3l2-3h6l2 3h3v12H4zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z",
   flip: "M4 9a8 8 0 0 1 14-3l2 2M20 4v4h-4M20 15a8 8 0 0 1-14 3l-2-2M4 20v-4h4",
+  results: "M9 5H5v16h14V5h-4M9 3h6v4H9zM8 12h8M8 16h5",
+  next: "M9 6l6 6-6 6",
 };
 
 function Icon({ name }) {
@@ -172,6 +175,9 @@ function validate(data) {
   return errors;
 }
 
+const scrollToSection = (id) =>
+  document.getElementById(`vp-section-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+
 function Avatar({ src }) {
   return src ? (
     <img src={src} alt="" />
@@ -223,7 +229,9 @@ function Field({ field, value, editing, error, onChange, extra }) {
   );
 }
 
-export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, onChangePassword }) {
+export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, onChangePassword, onBook }) {
+  const [view, setView] = useState("profile"); // "profile" or "results"
+  const jumpTo = useRef(""); // section to scroll to after leaving My Results
   const [saved, setSaved] = useState(() => normalizePatient(patient));
   const [draft, setDraft] = useState(saved);
   const [editing, setEditing] = useState(false);
@@ -274,6 +282,19 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
     setFocusKey("");
   }, [editing, focusKey]);
 
+  // Scrolls to the right place after switching between profile and results.
+  useEffect(() => {
+    if (view === "results") {
+      const el = document.getElementById("vp-results");
+      const top = el?.getBoundingClientRect().top;
+      // Only scroll if the top of My Results is out of sight.
+      if (top < 80 || top > window.innerHeight * 0.6) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (jumpTo.current) {
+      scrollToSection(jumpTo.current);
+      jumpTo.current = "";
+    }
+  }, [view]);
+
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(null), 3500);
@@ -295,6 +316,7 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
   };
 
   const startEdit = (key) => {
+    setView("profile");
     if (!editing) setDraft(saved);
     setErrors({});
     setEditing(true);
@@ -376,8 +398,10 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
   };
 
   const jump = (id) => {
-    document.getElementById(`vp-section-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
     setActive(id);
+    if (view === "profile") return scrollToSection(id);
+    jumpTo.current = id;
+    setView("profile");
   };
 
   const priority = saved.priorityCategory !== "None" && saved.priorityCategory;
@@ -478,11 +502,13 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
             </button>
 
             <nav className="vp-menu" aria-label="Profile sections">
+              <div className="vp-menu-list">
               {sections.map((s) => {
                 const left = s.fields.filter((f) => f.counts && !filled(saved[f.key])).length;
                 const optional = !s.fields.some((f) => f.counts);
                 return (
-                  <button type="button" key={s.id} aria-current={active === s.id ? "true" : undefined} onClick={() => jump(s.id)}>
+                  <button type="button" key={s.id} onClick={() => jump(s.id)}
+                    aria-current={view === "profile" && active === s.id ? "true" : undefined}>
                     <Icon name={s.icon} />
                     <span>{s.short}</span>
                     {!optional && (left === 0
@@ -491,9 +517,28 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
                   </button>
                 );
               })}
+              </div>
+              <button type="button" className="vp-menu-results" onClick={() => setView("results")}
+                aria-current={view === "results" ? "true" : undefined}>
+                <Icon name="results" />
+                <span>My Results</span>
+                <Icon name="next" />
+              </button>
             </nav>
           </aside>
 
+          {view === "results" ? (
+            <div className="vp-content">
+              {dirty && (
+                <div className="vp-unsaved" role="status">
+                  <p>You still have unsaved profile changes.</p>
+                  <button type="button" className="vp-btn line" onClick={() => setView("profile")}>Continue editing</button>
+                </div>
+              )}
+              <MyResults visits={saved.visits}
+                onBook={onBook && (() => leave(() => onBook("consultation")))} />
+            </div>
+          ) : (
           <form className="vp-content" onSubmit={save} noValidate>
             {!editing && missing.length > 0 && (
               <section className="vp-todo">
@@ -558,8 +603,8 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
                 <p>
                   Your personal, campus and health information is collected for patient identification, medical
                   triage and emergency response at the CTU Argao Kahimsug Clinic. Access should be limited to you
-                  and authorized clinic personnel. Clinical records and consultation history are managed
-                  separately under My Record.
+                  and authorized clinic personnel. Your visit history and clinical results are shown under
+                  My Results.
                 </p>
               </div>
             </section>
@@ -574,6 +619,7 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
               </div>
             )}
           </form>
+          )}
         </div>
       </main>
 
@@ -721,6 +767,13 @@ body { margin: 0; }
 
 /* Section menu */
 .vp-menu { display:grid; gap:4px; padding:8px; border:1px solid var(--line); border-radius:16px; background:#fff; animation:vp-up .45s ease .18s backwards; }
+.vp-menu-list { display:grid; gap:4px; min-width:0; }
+.vp .vp-menu button.vp-menu-results { margin-top:6px; border:1px solid #edcb75; background:#fffaeb; }
+.vp .vp-menu button.vp-menu-results:hover { background:#fff2cc; }
+.vp .vp-menu button.vp-menu-results[aria-current] { border-color:#ffc933; background:#ffc933; color:#3b2a00; }
+.vp .vp-menu-results > svg:last-child { width:16px; height:16px; transition:transform .25s; }
+.vp-menu-results:hover > svg:last-child { transform:translateX(4px); }
+.vp-unsaved { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:12px 16px; border:1px dashed var(--gold); border-radius:16px; background:#fffaeb; color:#7a5200; font-size:.82rem; font-weight:600; animation:vp-up .35s ease; }
 .vp .vp-menu button { display:flex; align-items:center; gap:10px; padding:9px 12px; border:0; border-radius:10px; background:none; color:var(--navy); font-size:.84rem; font-weight:600; text-align:left; transition:background .2s, color .2s, padding .2s; }
 .vp .vp-menu button:hover { background:var(--soft); padding-left:16px; }
 .vp .vp-menu button[aria-current] { background:var(--blue); color:#fff; }
@@ -796,8 +849,8 @@ body { margin: 0; }
   .vp-layout { grid-template-columns:minmax(0, 1fr); }
   .vp-side { position:static; }
   .vp-card-flip { max-width:420px; justify-self:center; }
-  .vp-menu { display:flex; overflow-x:auto; }
-  .vp .vp-menu button { flex:none; }
+  .vp-menu-list { display:flex; overflow-x:auto; }
+  .vp .vp-menu-list button { flex:none; }
   .vp .vp-menu button:hover { padding-left:12px; }
 }
 @media (max-width:620px) {

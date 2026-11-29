@@ -130,6 +130,7 @@ export default function App() {
           onBack={() => goTo("patient")}
           onLogout={logout}
           onSaveProfile={setPatient}
+          onBook={startBooking}
           onChangePassword={() => {
             setResetId(patient.idNumber);
             goTo("forgot", clearUser);
