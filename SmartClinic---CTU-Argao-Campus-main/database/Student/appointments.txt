@@ -1,0 +1,18 @@
+USE SmartClinic;
+GO
+
+CREATE TABLE dbo.appointments (
+  appointment_id INT IDENTITY(1,1) PRIMARY KEY,
+  account_id INT NULL,
+  booking_reference NVARCHAR(24) NOT NULL UNIQUE,
+  service NVARCHAR(50) NOT NULL,
+  appointment_date DATE NOT NULL,
+  appointment_time TIME NOT NULL,
+  end_time TIME NOT NULL,
+  patient_name NVARCHAR(120) NOT NULL,
+  phone NVARCHAR(30) NOT NULL,
+  notes NVARCHAR(300) NULL,
+  created_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+  FOREIGN KEY (account_id) REFERENCES dbo.accounts(account_id)
+);
+GO
