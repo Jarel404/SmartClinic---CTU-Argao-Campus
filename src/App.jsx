@@ -28,7 +28,6 @@ export default function App() {
   const [bookingService, setBookingService] = useState("consultation");
   const [patient, setPatient] = useState(null);
   const [staff, setStaff] = useState(null);
-  const [registered, setRegistered] = useState(null); // details from Create Account
   const [navigate, curtain] = usePageTransition(setPage);
 
   // "apply" updates user data at the moment the next page appears.
@@ -39,41 +38,48 @@ export default function App() {
 
   // Register patient account
   const register = async (account) => {
-    const response = await fetch("/api/register", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(account),
-    }).catch(() => null);
-
-    const data = await response?.json().catch(() => null);
-
-    if (!response?.ok) {
-      return { ok: false, message: data?.message || "Could not reach the server." };
+    try {
+      const response = await fetch("/api/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(account),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        return { ok: false, message: data.message || "Could not create the account." };
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, message: "Could not reach the server. Please try again." };
     }
-
-    // Keep the profile details for the dashboard (not the password).
-    const { idNumber, fullName, email, phone } = account;
-    setRegistered({ idNumber, fullName, email, phone });
-    return { ok: true };
   };
 
-  const handleLogin = (login) => {
-    // Patient login
-    if (login.role === "user") {
-      const known = registered?.idNumber === login.idNumber ? registered : null;
-      goTo("patient", () => {
-        setPatient(known || { idNumber: login.idNumber, fullName: "Profile", email: "", phone: "" });
-        setStaff(null);
+  const handleLogin = async (login) => {
+    try {
+      const response = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(login),
       });
-    }
-    // Admin, Secretary, Nurse, or Doctor login
-    else {
-      goTo("admin", () => {
-        setStaff({ idNumber: login.idNumber, name: login.idNumber, role: login.role });
-        setPatient(null);
-      });
+      const data = await response.json();
+      if (!response.ok) {
+        return { ok: false, message: data.message || "Could not log in." };
+      }
+
+      if (data.role === "user") {
+        goTo("patient", () => {
+          setPatient(data);
+          setStaff(null);
+        });
+      } else {
+        goTo("admin", () => {
+          setStaff({ idNumber: data.idNumber, name: data.fullName, role: data.role });
+          setPatient(null);
+        });
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, message: "Could not reach the server. Please try again." };
     }
   };
 

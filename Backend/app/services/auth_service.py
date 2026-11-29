@@ -15,17 +15,146 @@ logger = logging.getLogger(__name__)
 MINUTE = 60
 RESET_WINDOW = 10 * MINUTE
 _users: dict[str, dict[str, str | None]] = {}
+_users_by_id: dict[str, dict[str, str | None]] = {}
 if DEMO_EMAIL:
     _users[DEMO_EMAIL] = {"password_hash": None}
 _resets: dict[str, dict] = {}
+
+SAMPLE_USERS = [
+    {
+        "idNumber": "CTU-2026-0001",
+        "fullName": "Demo Patient",
+        "email": "patient@smartclinic.local",
+        "phone": "09123456789",
+        "password": "Patient123!",
+        "role": "user",
+    },
+    {
+        "idNumber": "SC-ADMIN-001",
+        "fullName": "Demo Administrator",
+        "email": "admin@smartclinic.local",
+        "phone": "09123456780",
+        "password": "Staff123!",
+        "role": "admin",
+    },
+    {
+        "idNumber": "SC-SECRETARY-001",
+        "fullName": "Demo Secretary",
+        "email": "secretary@smartclinic.local",
+        "phone": "09123456781",
+        "password": "Staff123!",
+        "role": "secretary",
+    },
+    {
+        "idNumber": "SC-NURSE-001",
+        "fullName": "Demo Nurse",
+        "email": "nurse@smartclinic.local",
+        "phone": "09123456782",
+        "password": "Staff123!",
+        "role": "nurse",
+    },
+    {
+        "idNumber": "SC-DOCTOR-001",
+        "fullName": "Demo Doctor",
+        "email": "doctor@smartclinic.local",
+        "phone": "09123456783",
+        "password": "Staff123!",
+        "role": "doctor",
+    },
+]
 
 
 def _clean_email(value: str) -> str:
     return value.strip().lower()
 
 
+def _id_key(value: str) -> str:
+    return value.strip().casefold()
+
+
 def _sha256(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _save_user(
+    id_number: str,
+    full_name: str,
+    email: str,
+    phone: str,
+    password: str,
+    role: str,
+) -> dict[str, str | None]:
+    user: dict[str, str | None] = {
+        "id_number": id_number.strip(),
+        "full_name": full_name.strip(),
+        "email": _clean_email(email),
+        "phone": phone.strip(),
+        "password_hash": bcrypt.hashpw(
+            password.encode("utf-8"), bcrypt.gensalt(rounds=12)
+        ).decode("utf-8"),
+        "role": role,
+    }
+    _users[user["email"]] = user
+    _users_by_id[_id_key(user["id_number"])] = user
+    return user
+
+
+for _sample_user in SAMPLE_USERS:
+    _save_user(**{
+        "id_number": _sample_user["idNumber"],
+        "full_name": _sample_user["fullName"],
+        "email": _sample_user["email"],
+        "phone": _sample_user["phone"],
+        "password": _sample_user["password"],
+        "role": _sample_user["role"],
+    })
+
+
+def register_user(
+    id_number: str,
+    full_name: str,
+    email_value: str,
+    phone: str,
+    password: str,
+) -> dict[str, str]:
+    email = _clean_email(email_value)
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise HTTPException(status_code=400, detail="Enter a valid email address.")
+    if _id_key(id_number) in _users_by_id or email in _users:
+        raise HTTPException(
+            status_code=409, detail="An account with that ID number or email already exists."
+        )
+
+    user = _save_user(id_number, full_name, email, phone, password, "user")
+    return {
+        "idNumber": user["id_number"],
+        "fullName": user["full_name"],
+        "email": user["email"],
+        "phone": user["phone"],
+        "role": "user",
+    }
+
+
+def authenticate_user(
+    id_number: str, password: str, requested_role: str
+) -> dict[str, str]:
+    user = _users_by_id.get(_id_key(id_number))
+    password_hash = user.get("password_hash") if user else None
+    if (
+        not password_hash
+        or not bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
+    ):
+        raise HTTPException(status_code=401, detail="ID number or password is incorrect.")
+    if user.get("role") != requested_role:
+        raise HTTPException(status_code=403, detail="This account does not have that role.")
+
+    return {
+        "idNumber": user["id_number"],
+        "fullName": user["full_name"],
+        "email": user["email"],
+        "phone": user["phone"],
+        "role": user["role"],
+    }
 
 
 async def request_password_reset(email_value: str) -> dict[str, str]:

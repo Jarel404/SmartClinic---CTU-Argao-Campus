@@ -114,7 +114,7 @@ export default function LoginPage({ onLogin, onForgotPassword, onCreateAccount, 
     clearError();
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!idNumber.trim() || !password) {
       showError("Enter your ID number and password.", !idNumber.trim() ? "idNumber" : "password");
@@ -123,7 +123,18 @@ export default function LoginPage({ onLogin, onForgotPassword, onCreateAccount, 
     clearError();
     if (!onLogin) return showError("Login is not connected yet.");
     setBusy(true);
-    onLogin({ idNumber: idNumber.trim(), password, role: isAdmin ? staffRole : "user" });
+    try {
+      const result = await onLogin({
+        idNumber: idNumber.trim(),
+        password,
+        role: isAdmin ? staffRole : "user",
+      });
+      if (result?.ok === false) showError(result.message || "Could not log in.");
+    } catch {
+      showError("Could not reach the server. Please try again.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const switchRole = () => {
