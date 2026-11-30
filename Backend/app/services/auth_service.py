@@ -4,6 +4,7 @@ import logging
 import re
 import secrets
 import time
+from dataclasses import dataclass
 
 import bcrypt
 import httpx
@@ -14,11 +15,25 @@ from app.core.config import DEMO_EMAIL, MAIL_FROM, RESEND_API_KEY
 logger = logging.getLogger(__name__)
 MINUTE = 60
 RESET_WINDOW = 10 * MINUTE
+SESSION_TTL_SECONDS = 8 * 60 * MINUTE
 _users: dict[str, dict[str, str | None]] = {}
 _users_by_id: dict[str, dict[str, str | None]] = {}
 if DEMO_EMAIL:
     _users[DEMO_EMAIL] = {"password_hash": None}
 _resets: dict[str, dict] = {}
+_sessions: dict[str, "SessionRecord"] = {}
+
+
+@dataclass(frozen=True)
+class AuthenticatedSession:
+    token_hash: str
+    user: dict[str, str]
+
+
+@dataclass(frozen=True)
+class SessionRecord:
+    user: dict[str, str]
+    expires_at: float
 
 SAMPLE_USERS = [
     {
@@ -74,6 +89,23 @@ def _id_key(value: str) -> str:
 
 def _sha256(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _public_profile(user: dict[str, str | None]) -> dict[str, str]:
+    id_number = user.get("id_number")
+    full_name = user.get("full_name")
+    email = user.get("email")
+    phone = user.get("phone")
+    role = user.get("role")
+    if not all((id_number, full_name, email, phone, role)):
+        raise RuntimeError("Authenticated user is missing required profile data.")
+    return {
+        "idNumber": id_number,
+        "fullName": full_name,
+        "email": email,
+        "phone": phone,
+        "role": role,
+    }
 
 
 def _save_user(
@@ -137,7 +169,7 @@ def register_user(
 
 def authenticate_user(
     id_number: str, password: str, requested_role: str
-) -> dict[str, str]:
+) -> dict[str, object]:
     user = _users_by_id.get(_id_key(id_number))
     password_hash = user.get("password_hash") if user else None
     if (
@@ -148,13 +180,39 @@ def authenticate_user(
     if user.get("role") != requested_role:
         raise HTTPException(status_code=403, detail="This account does not have that role.")
 
+    profile = _public_profile(user)
+    access_token = secrets.token_urlsafe(32)
+    now = time.time()
+    for token_hash, session in list(_sessions.items()):
+        if now >= session.expires_at:
+            del _sessions[token_hash]
+    _sessions[_sha256(access_token)] = SessionRecord(
+        user=profile,
+        expires_at=now + SESSION_TTL_SECONDS,
+    )
     return {
-        "idNumber": user["id_number"],
-        "fullName": user["full_name"],
-        "email": user["email"],
-        "phone": user["phone"],
-        "role": user["role"],
+        "accessToken": access_token,
+        "tokenType": "bearer",
+        "expiresIn": SESSION_TTL_SECONDS,
+        "user": profile,
     }
+
+
+def resolve_session(access_token: str) -> AuthenticatedSession:
+    token_hash = _sha256(access_token)
+    session = _sessions.get(token_hash)
+    if not session or time.time() >= session.expires_at:
+        _sessions.pop(token_hash, None)
+        raise HTTPException(
+            status_code=401,
+            detail="Your session is invalid or has expired. Please log in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return AuthenticatedSession(token_hash=token_hash, user=session.user)
+
+
+def revoke_session(session: AuthenticatedSession) -> None:
+    _sessions.pop(session.token_hash, None)
 
 
 async def request_password_reset(email_value: str) -> dict[str, str]:

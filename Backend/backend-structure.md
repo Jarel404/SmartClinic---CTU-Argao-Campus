@@ -65,6 +65,11 @@ Backend/
 
 ## API endpoints
 
+- `POST /api/register`: creates a patient account.
+- `POST /api/login`: verifies credentials and issues an opaque bearer token.
+- `GET /api/me`: returns the authenticated user's profile.
+- `GET /api/staff/me`: returns a staff profile; patient sessions receive `403`.
+- `DELETE /api/session`: revokes the authenticated session.
 - `GET /api/calendar?month=YYYY-MM`: monthly availability summary.
 - `GET /api/availability?date=YYYY-MM-DD`: day schedule and time slots. The
   equivalent `/api/availability/{date}` path form is also accepted.
@@ -72,7 +77,11 @@ Backend/
 - `POST /api/forgot-password`, `POST /api/verify-otp`, and
   `POST /api/reset-password`: password reset flow.
 
-The current account store and password-reset tokens are in memory and disappear
-when the server restarts. The backend still needs persistent user storage and a
-registration endpoint before it can support the frontend account flow end to
-end.
+Send protected requests with `Authorization: Bearer <accessToken>`. Sessions
+expire after eight hours and are held in memory, so they are invalidated when
+the backend restarts. The frontend stores the token for the current browser tab
+and revalidates it with the API on reload. Calendar, availability, and booking
+endpoints remain public so visitors can book without logging in.
+
+User accounts and password-reset tokens are also temporary in-memory data.
+Booking records use local JSON demo storage.

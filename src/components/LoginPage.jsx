@@ -90,7 +90,7 @@ function CarePanel({ staff, role, onRole, beat }) {
   );
 }
 
-export default function LoginPage({ onLogin, onForgotPassword, onCreateAccount, onContinueAsGuest }) {
+export default function LoginPage({ onLogin, onForgotPassword, onCreateAccount, onContinueAsGuest, authNotice = "" }) {
   const [idNumber, setIdNumber] = useState("");
   const [password, setPassword] = useState("");
   const [isAdmin, setIsAdmin] = useState(false);
@@ -181,6 +181,7 @@ export default function LoginPage({ onLogin, onForgotPassword, onCreateAccount, 
         </div>
 
         <p className="au-message" role="alert">{error.text && <span key={error.count}>{error.text}</span>}</p>
+        {authNotice && <p className="au-message" role="status">{authNotice}</p>}
 
         <Button type="submit" icon="arrow" busy={busy}>
           {busy ? "Signing in" : isAdmin ? "Log in as Admin" : "Log in"}

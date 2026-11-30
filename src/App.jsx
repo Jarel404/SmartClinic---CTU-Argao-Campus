@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import LoginPage from "./components/LoginPage";
 import CreateAccountPage from "./components/CreateAccountPage";
@@ -11,6 +11,13 @@ import AdminDashboard from "./components/AdminDashboard";
 import { PageCurtain, usePageTransition } from "./components/PageTransition";
 
 const ACCOUNT_PAGES = ["login", "register", "forgot"];
+const SESSION_KEY = "smartclinic.session";
+const SESSION_EXPIRES_KEY = "smartclinic.session.expiresAt";
+
+function clearStoredSession() {
+  sessionStorage.removeItem(SESSION_KEY);
+  sessionStorage.removeItem(SESSION_EXPIRES_KEY);
+}
 
 // Text shown on the animated screen while changing pages.
 function transitionLabel(from, to) {
@@ -28,7 +35,78 @@ export default function App() {
   const [bookingService, setBookingService] = useState("consultation");
   const [patient, setPatient] = useState(null);
   const [staff, setStaff] = useState(null);
+  const [session, setSession] = useState(null);
+  const [authChecking, setAuthChecking] = useState(true);
+  const [authNotice, setAuthNotice] = useState("");
   const [navigate, curtain] = usePageTransition(setPage);
+
+  useEffect(() => {
+    let active = true;
+
+    const restoreSession = async () => {
+      const accessToken = sessionStorage.getItem(SESSION_KEY);
+      const expiresAt = Number(sessionStorage.getItem(SESSION_EXPIRES_KEY));
+      if (!accessToken) {
+        sessionStorage.removeItem(SESSION_EXPIRES_KEY);
+        setAuthChecking(false);
+        return;
+      }
+      if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+        clearStoredSession();
+        if (active) setAuthNotice("Your saved session expired. Please log in again.");
+        setAuthChecking(false);
+        return;
+      }
+
+      const headers = { Authorization: `Bearer ${accessToken}` };
+      try {
+        const response = await fetch("/api/me", { headers });
+        const data = await response.json();
+        if (!response.ok) {
+          if (response.status === 401) {
+            clearStoredSession();
+            if (active) setAuthNotice("Your saved session expired. Please log in again.");
+          } else if (active) {
+            setAuthNotice(data.message || "Could not verify your saved session.");
+          }
+          return;
+        }
+
+        let user = data;
+        if (user.role !== "user") {
+          const staffResponse = await fetch("/api/staff/me", { headers });
+          const staffData = await staffResponse.json();
+          if (!staffResponse.ok) {
+            clearStoredSession();
+            if (active) {
+              setAuthNotice(staffData.message || "This account cannot access the staff workspace.");
+            }
+            return;
+          }
+          user = staffData;
+        }
+
+        if (!active) return;
+        setSession({ accessToken, user, expiresAt });
+        if (user.role === "user") {
+          setPatient(user);
+          setPage("patient");
+        } else {
+          setStaff({ idNumber: user.idNumber, name: user.fullName, role: user.role });
+          setPage("admin");
+        }
+      } catch {
+        if (active) setAuthNotice("Could not verify your saved session. Please try again.");
+      } finally {
+        if (active) setAuthChecking(false);
+      }
+    };
+
+    restoreSession();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // "apply" updates user data at the moment the next page appears.
   const goTo = (next, apply) => {
@@ -66,14 +144,36 @@ export default function App() {
         return { ok: false, message: data.message || "Could not log in." };
       }
 
-      if (data.role === "user") {
+      const accessToken = data.accessToken;
+      let user = data.user;
+      const expiresIn = Number(data.expiresIn);
+      if (!accessToken || !Number.isFinite(expiresIn) || expiresIn <= 0) {
+        return { ok: false, message: "The server returned an invalid session." };
+      }
+      if (user.role !== "user") {
+        const staffResponse = await fetch("/api/staff/me", {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        const staffData = await staffResponse.json();
+        if (!staffResponse.ok) {
+          return { ok: false, message: staffData.message || "This account cannot access the staff workspace." };
+        }
+        user = staffData;
+      }
+
+      const expiresAt = Date.now() + expiresIn * 1000;
+      sessionStorage.setItem(SESSION_KEY, accessToken);
+      sessionStorage.setItem(SESSION_EXPIRES_KEY, String(expiresAt));
+      setSession({ accessToken, user, expiresAt });
+      setAuthNotice("");
+      if (user.role === "user") {
         goTo("patient", () => {
-          setPatient(data);
+          setPatient(user);
           setStaff(null);
         });
       } else {
         goTo("admin", () => {
-          setStaff({ idNumber: data.idNumber, name: data.fullName, role: data.role });
+          setStaff({ idNumber: user.idNumber, name: user.fullName, role: user.role });
           setPatient(null);
         });
       }
@@ -84,11 +184,45 @@ export default function App() {
   };
 
   const clearUser = () => {
+    clearStoredSession();
+    setSession(null);
     setPatient(null);
     setStaff(null);
   };
 
-  const logout = () => goTo("login", clearUser);
+  const logout = async (destination = "login") => {
+    if (session?.accessToken) {
+      try {
+        const response = await fetch("/api/session", {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${session.accessToken}` },
+        });
+        if (!response.ok && response.status !== 401) {
+          const data = await response.json().catch(() => null);
+          setAuthNotice(data?.message || "Could not end the session. Please try again.");
+          return;
+        }
+      } catch {
+        setAuthNotice("Could not reach the server to end your session. Please try again.");
+        return;
+      }
+    }
+    setAuthNotice("");
+    goTo(destination, clearUser);
+  };
+
+  useEffect(() => {
+    if (!session) return undefined;
+    const timer = window.setTimeout(() => {
+      clearStoredSession();
+      setSession(null);
+      setPatient(null);
+      setStaff(null);
+      setAuthNotice("Your session expired. Please log in again.");
+      setPage("login");
+    }, Math.max(0, session.expiresAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [session]);
 
   const startBooking = (serviceId) => {
     setBookingService(serviceId);
@@ -96,6 +230,10 @@ export default function App() {
   };
 
   const renderPage = () => {
+    if (authChecking) {
+      return <main aria-busy="true"><p role="status">Checking your session...</p></main>;
+    }
+
     // Booking page
     if (page === "booking") {
       return (
@@ -139,7 +277,7 @@ export default function App() {
           onBook={startBooking}
           onChangePassword={() => {
             setResetId(patient.idNumber);
-            goTo("forgot", clearUser);
+            logout("forgot");
           }}
         />
       );
@@ -155,6 +293,7 @@ export default function App() {
       return (
         <LoginPage
           onLogin={handleLogin}
+          authNotice={authNotice}
           onCreateAccount={() => goTo("register")}
           onContinueAsGuest={() => goTo("home", clearUser)}
           onForgotPassword={(id) => {
@@ -176,6 +315,7 @@ export default function App() {
 
   return (
     <>
+      {authNotice && page !== "login" && <p role="alert">{authNotice}</p>}
       {renderPage()}
       <PageCurtain curtain={curtain} />
     </>
