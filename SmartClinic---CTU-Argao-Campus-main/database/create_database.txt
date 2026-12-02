@@ -1,3 +1,0 @@
--- Run once in SSMS to create the database.
-CREATE DATABASE SmartClinic;
-GO
