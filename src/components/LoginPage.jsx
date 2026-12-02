@@ -201,13 +201,16 @@ export default function LoginPage({ onLogin, onForgotPassword, onCreateAccount, 
         </Button>
       </div>
 
-      <p className="au-foot">
-        Don't have an account?
-        <button type="button" className="au-link"
-          onClick={() => run(onCreateAccount, undefined, "Create account is not connected yet.")}>
-          Create Account
-        </button>
-      </p>
+      {/* Staff accounts are given by the clinic, so only patients see this. */}
+      {!isAdmin && (
+        <p className="au-foot">
+          Don't have an account?
+          <button type="button" className="au-link"
+            onClick={() => run(onCreateAccount, undefined, "Create account is not connected yet.")}>
+            Create Account
+          </button>
+        </p>
+      )}
     </AuthLayout>
   );
 }
