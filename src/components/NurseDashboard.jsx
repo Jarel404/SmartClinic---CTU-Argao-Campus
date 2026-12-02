@@ -1,0 +1,193 @@
+import { useState } from "react";
+import {
+  ActivityCard, FlagChips, FormEnd, Hero, HoursCard, MiniList, PatientHeader, QuickActions, QueueView, RecordBody,
+  RecordsView, StaffShell, StatCards, SuccessBody, VitalsFields, VitalsList, checkVitals, latestOf, makeDocument,
+  readVitals, useModal, useStaffTools, vitalFlags,
+} from "./StaffShared";
+
+/* Nurse: initial checkups. Receives patients from the secretary, records vital
+   signs, and sends them on to the doctor. No admin settings or staff tools. */
+
+const TABS = [
+  { key: "dashboard", label: "Overview", icon: "home" },
+  { key: "queue", label: "Queue", icon: "queue" },
+  { key: "documents", label: "Checkups", icon: "heart" },
+];
+const STAGE_KEYS = ["Check-In", "With Nurse", "With Doctor"];
+const CHECKUP = "Initial checkup";
+
+export default function NurseDashboard({ currentUser, onLogout }) {
+  const { data, update, notify, moveTo, toast, hours } = useStaffTools("Nurse");
+  const { modal, success, formError, setSuccess, setFormError, open, close } = useModal();
+  const [view, setView] = useState("dashboard");
+  const [filter, setFilter] = useState("All");
+
+  const { patients, documents } = data;
+  const mine = patients.filter((p) => p.assigned === "With Nurse");
+  const checkups = documents.filter((d) => d.type === CHECKUP);
+  const checkupOf = (patient) => latestOf(documents, patient.id, CHECKUP);
+  const flagsFor = (patient) => vitalFlags(checkupOf(patient)?.vitals);
+  const attention = patients.filter((p) => flagsFor(p).length > 0 && p.assigned !== "Done");
+  const goTo = (next, nextFilter = "All") => {
+    setView(next);
+    setFilter(nextFilter);
+    window.scrollTo(0, 0);
+  };
+
+  // The nurse's step: record vitals first, then send the patient to the doctor.
+  const actionFor = (patient) => {
+    if (patient.assigned !== "With Nurse") return null;
+    return checkupOf(patient)
+      ? { label: "Send to doctor", onClick: () => moveTo(patient, "With Doctor") }
+      : { label: "Record vitals", onClick: () => open("checkup", patient) };
+  };
+
+  const saveCheckup = (event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const patient = patients.find((p) => p.id === form.get("patient"));
+    if (!patient) return setFormError("Choose a patient.");
+    const vitals = readVitals(form);
+    if (Object.keys(vitals).length === 0) return setFormError("Enter at least one vital sign.");
+    const problem = checkVitals(vitals);
+    if (problem) return setFormError(problem);
+
+    update((prev) => ({
+      seq: prev.seq + 1,
+      documents: [makeDocument(prev.seq + 1, {
+        patientId: patient.id, name: patient.name, type: CHECKUP, by: "nurse",
+        reason: patient.reason, vitals, notes: form.get("notes").trim(),
+      }), ...prev.documents],
+    }));
+    const flags = vitalFlags(vitals);
+    setSuccess(`Checkup recorded for ${patient.name}.`);
+    notify(flags.length ? `Checkup recorded for ${patient.name} (${flags.join(", ").toLowerCase()})` : `Checkup recorded for ${patient.name}`);
+  };
+
+  const modalBody = () => {
+    if (!modal) return null;
+    if (success) return <SuccessBody text={success} onDone={close} />;
+
+    if (modal.type === "checkup") {
+      return (
+        <>
+          <p className="ad-kicker">Initial checkup</p><h2>Record vital signs</h2>
+          {mine.length === 0 ? (
+            <>
+              <p className="ad-muted">No patients are with the nurse yet. The secretary sends them from check-in.</p>
+              <button type="button" className="ad-btn" onClick={close}>Close</button>
+            </>
+          ) : (
+            <form className="ad-form" onSubmit={saveCheckup} noValidate>
+              <label className="wide">Patient
+                <select name="patient" defaultValue={modal.data?.id || mine[0].id}>
+                  {mine.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.id})</option>)}
+                </select>
+              </label>
+              <VitalsFields />
+              <label className="wide">Notes (optional)<textarea name="notes" placeholder="Complaints, observations or anything the doctor should know" /></label>
+              <FormEnd error={formError} onCancel={close} saveLabel="Save checkup" />
+            </form>
+          )}
+        </>
+      );
+    }
+
+    if (modal.type === "patientInfo") {
+      const patient = patients.find((p) => p.id === modal.data.id) || modal.data;
+      const checkup = checkupOf(patient);
+      const action = actionFor(patient);
+      return (
+        <>
+          <PatientHeader patient={patient} />
+          <dl className="ad-details">
+            <div><dt>Patient type</dt><dd>{patient.type}</dd></div>
+            <div><dt>Visit time</dt><dd>{patient.time}</dd></div>
+            <div><dt>Reason for visit</dt><dd>{patient.reason || "Not provided"}</dd></div>
+          </dl>
+          <h3>Latest vital signs</h3>
+          {checkup ? <><FlagChips flags={flagsFor(patient)} /><VitalsList vitals={checkup.vitals} /></> : <p className="ad-muted">No checkup recorded yet.</p>}
+          <div className="ad-form-actions">
+            <button type="button" disabled={patient.assigned !== "With Nurse"} onClick={() => open("checkup", patient)}>
+              {checkup ? "Record again" : "Record vitals"}
+            </button>
+            <button type="button" className="save" disabled={!action || !checkup} title={checkup ? "" : "Record vital signs first"}
+              onClick={() => { action.onClick(); close(); }}>
+              {patient.assigned === "With Nurse" ? "Send to doctor →" : "Not with nurse"}
+            </button>
+          </div>
+        </>
+      );
+    }
+
+    return <RecordBody doc={modal.data} canRead onClose={close} />;
+  };
+
+  const modalNames = { checkup: "Record vital signs", patientInfo: "Patient details", documentView: "Checkup" };
+  const first = mine[0];
+  const needsVitals = first && !checkupOf(first);
+
+  return (
+    <StaffShell user={currentUser} roleLabel="Nurse" tabs={TABS} view={view} onView={goTo} onLogout={onLogout}
+      modal={modalBody()} modalLabel={modal ? modalNames[modal.type] : ""} onCloseModal={close} toast={toast}>
+
+      {view === "dashboard" && (
+        <div className="ad-view" key="dashboard">
+          <Hero hours={hours} name={currentUser?.name && !/^[\d\s-]*$/.test(currentUser.name) ? currentUser.name : "Nurse"}
+            text={first ? `Next patient: ${first.name}` : "No patients are waiting for a checkup."}
+            button={first
+              ? needsVitals
+                ? { label: "Record vitals →", onClick: () => open("checkup", first) }
+                : { label: "Send to doctor →", onClick: () => moveTo(first, "With Doctor") }
+              : null} />
+
+          <StatCards items={[
+            { label: "Waiting for you", icon: "heart", tone: "nurse", value: mine.length, faces: mine, empty: "Nobody waiting", onClick: () => goTo("queue", "With Nurse") },
+            { label: "At check-in", icon: "queue", tone: "wait", value: patients.filter((p) => p.assigned === "Check-In").length, faces: patients.filter((p) => p.assigned === "Check-In"), empty: "Nobody yet", onClick: () => goTo("queue", "Check-In") },
+            { label: "Checkups today", icon: "check", tone: "done", value: checkups.length, empty: "None yet", onClick: () => goTo("documents") },
+            { label: "Needs attention", icon: "alert", tone: "alert", value: attention.length, faces: attention, empty: "All readings normal", onClick: () => goTo("queue") },
+          ]} />
+
+          <div className="ad-grid">
+            <section className="ad-card" style={{ "--i": 1 }}>
+              <div className="ad-card-head">
+                <h2>Waiting for a checkup</h2>
+                <button type="button" className="ad-link" onClick={() => open("checkup")}>Record vitals</button>
+              </div>
+              <MiniList patients={mine} onOpen={(p) => open("patientInfo", p)} actionFor={actionFor} flagsFor={flagsFor}
+                empty="No patients yet. The secretary sends them from check-in." />
+            </section>
+
+            <QuickActions actions={[
+              { label: "Record vitals", hint: "Start a checkup", icon: "heart", onClick: () => open("checkup", first) },
+              { label: "Patient queue", hint: "Who is where", icon: "queue", onClick: () => goTo("queue") },
+              { label: "Checkups", hint: "Recorded today", icon: "file", onClick: () => goTo("documents") },
+            ]} />
+
+            <section className="ad-card" style={{ "--i": 3 }}>
+              <h2>Needs attention</h2>
+              <MiniList patients={attention} onOpen={(p) => open("patientInfo", p)} flagsFor={flagsFor}
+                empty="No unusual readings. Flagged vital signs will appear here." />
+              <p className="ad-muted ad-tip">Flags are reminders to check again. They are not a diagnosis.</p>
+            </section>
+
+            <HoursCard hours={hours} index={4} />
+            <ActivityCard activity={data.activity} index={5} />
+          </div>
+        </div>
+      )}
+
+      {view === "queue" && (
+        <QueueView kicker="Patients" title="Patient queue" patients={patients} filter={filter} onFilter={setFilter}
+          stageKeys={STAGE_KEYS} onOpen={(patient) => open("patientInfo", patient)} actionFor={actionFor} flagsFor={flagsFor}
+          emptyText="The queue is empty. The secretary registers patients." />
+      )}
+
+      {view === "documents" && (
+        <RecordsView kicker="Vital signs" title="Checkups" documents={checkups}
+          button={<button type="button" className="ad-btn" onClick={() => open("checkup")}>+ Record vitals</button>}
+          onOpen={(doc) => open("documentView", doc)} emptyText="No checkups yet." emptyAction="+ Record vitals" onEmptyAction={() => open("checkup")} />
+      )}
+    </StaffShell>
+  );
+}

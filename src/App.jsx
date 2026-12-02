@@ -8,8 +8,14 @@ import BookingPage from "./components/BookingPage";
 import PatientDashboard from "./components/PatientDashboard";
 import ViewProfile from "./components/ViewProfile";
 import AdminDashboard from "./components/AdminDashboard";
+import SecretaryDashboard from "./components/SecretaryDashboard";
+import NurseDashboard from "./components/NurseDashboard";
+import DoctorDashboard from "./components/DoctorDashboard";
 import { PageCurtain, usePageTransition } from "./components/PageTransition";
 
+// Each staff role has its own page and dashboard file.
+const STAFF_PAGES = ["admin", "secretary", "nurse", "doctor"];
+const staffPage = (role) => (STAFF_PAGES.includes(role) ? role : "admin");
 const ACCOUNT_PAGES = ["login", "register", "forgot"];
 const SESSION_KEY = "smartclinic.session";
 const SESSION_EXPIRES_KEY = "smartclinic.session.expiresAt";
@@ -21,11 +27,11 @@ function clearStoredSession() {
 
 // Text shown on the animated screen while changing pages.
 function transitionLabel(from, to) {
-  if (to === "login") return ["patient", "profile", "admin"].includes(from) ? "Logging you out" : "Opening log in";
+  if (to === "login") return ["patient", "profile", ...STAFF_PAGES].includes(from) ? "Logging you out" : "Opening log in";
   if (to === "register") return "Setting up your new account";
   if (to === "forgot") return "Opening password reset";
   if (to === "patient") return "Welcome back!";
-  if (to === "admin") return "Opening the staff workspace";
+  if (STAFF_PAGES.includes(to)) return `Opening the ${to} workspace`;
   return from === "login" ? "Entering as guest" : "Going to the home page";
 }
 
@@ -93,7 +99,7 @@ export default function App() {
           setPage("patient");
         } else {
           setStaff({ idNumber: user.idNumber, name: user.fullName, role: user.role });
-          setPage("admin");
+          setPage(staffPage(user.role));
         }
       } catch {
         if (active) setAuthNotice("Could not verify your saved session. Please try again.");
@@ -172,7 +178,7 @@ export default function App() {
           setStaff(null);
         });
       } else {
-        goTo("admin", () => {
+        goTo(staffPage(user.role), () => {
           setStaff({ idNumber: user.idNumber, name: user.fullName, role: user.role });
           setPatient(null);
         });
@@ -284,8 +290,9 @@ export default function App() {
     }
 
     // Staff dashboard
-    if (page === "admin") {
-      return <AdminDashboard currentUser={staff} onLogout={logout} />;
+    if (STAFF_PAGES.includes(page) && staff?.role === page) {
+      const Dashboard = { admin: AdminDashboard, secretary: SecretaryDashboard, nurse: NurseDashboard, doctor: DoctorDashboard }[page];
+      return <Dashboard currentUser={staff} onLogout={logout} />;
     }
 
     // Login page
