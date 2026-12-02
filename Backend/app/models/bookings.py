@@ -17,3 +17,11 @@ class BookingCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=80)
     phone: str = Field(..., min_length=1, max_length=30)
     notes: Optional[str] = Field(default="", max_length=300)
+
+
+class BookingUpdate(BaseModel):
+    # All fields are optional, like a small practice PATCH endpoint.
+    service: Optional[str] = Field(default=None, min_length=1)
+    date: Optional[str] = Field(default=None, min_length=1)
+    time: Optional[str] = Field(default=None, min_length=1)
+    notes: Optional[str] = Field(default=None, max_length=300)

@@ -14,3 +14,27 @@ The backend currently stores users in memory. Newly registered accounts and pass
 | Doctor | `SC-DOCTOR-001` | `Staff123!` |
 
 Use the corresponding staff role on the login screen for staff accounts.
+
+## Password reset
+
+The reset page asks for the ID number, sends a 6-digit code, then lets the user set a new password.
+
+- With `RESEND_API_KEY` set in `Backend/.env`, the code is emailed.
+- Without it, the API returns `demoOtp` in the response and the page shows the code, so you can test locally.
+- Set `DEMO_OTP` in `Backend/.env` if you want a fixed code during demos.
+
+## Booking API
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| GET | `/api/services` | List bookable services |
+| GET | `/api/calendar?month=2026-12` | Calendar day states for a month |
+| GET | `/api/availability?date=2026-12-03` | Slots for a date (query parameter) |
+| GET | `/api/availability/2026-12-03` | Same slots using a path parameter |
+| POST | `/api/bookings` | Create a booking |
+| GET | `/api/bookings?date=2026-12-03&service=consultation` | List/filter bookings (query parameters) |
+| GET | `/api/bookings/{reference}` | Read one booking by reference (path parameter) |
+| PATCH | `/api/bookings/{reference}` | Reschedule or edit service/notes |
+| DELETE | `/api/bookings/{reference}` | Cancel a booking and reopen the slot |
+
+The booking list, update, and cancel routes are currently open demo routes. Protect them with staff authentication before using real patient data.

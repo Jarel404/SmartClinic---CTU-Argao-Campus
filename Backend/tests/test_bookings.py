@@ -7,6 +7,13 @@ from app.repositories import booking_repository
 from app.services.booking_service import _manila_now
 
 
+def _future_weekday() -> str:
+    appointment_date = _manila_now().date() + timedelta(days=1)
+    while appointment_date.weekday() == 6:
+        appointment_date += timedelta(days=1)
+    return appointment_date.isoformat()
+
+
 def test_calendar_returns_all_dates_for_month():
     client = TestClient(app)
 
@@ -90,3 +97,95 @@ def test_booking_is_saved_and_marks_the_slot_taken(monkeypatch, tmp_path):
         },
     )
     assert duplicate.status_code == 409
+
+
+def test_bookings_can_be_filtered_and_read_by_reference(monkeypatch, tmp_path):
+    client = TestClient(app)
+    monkeypatch.setattr(booking_repository, "BOOKING_FILE", tmp_path / "bookings.json")
+    date_value = _future_weekday()
+
+    created = client.post(
+        "/api/bookings",
+        json={
+            "service": "consultation",
+            "date": date_value,
+            "time": "08:00",
+            "name": "Query Patient",
+            "phone": "+639123456789",
+            "notes": "",
+        },
+    )
+    reference = created.json()["reference"]
+
+    all_bookings = client.get("/api/bookings")
+    filtered = client.get(
+        "/api/bookings",
+        params={"date": date_value, "service": "consultation"},
+    )
+    other_service = client.get("/api/bookings", params={"service": "referral"})
+    found = client.get(f"/api/bookings/{reference}")
+    missing = client.get("/api/bookings/UNKNOWN")
+    invalid_date = client.get("/api/bookings", params={"date": "2026-02-30"})
+
+    assert all_bookings.status_code == 200
+    assert all_bookings.json()["count"] == 1
+    assert filtered.json()["bookings"][0]["reference"] == reference
+    assert other_service.json()["count"] == 0
+    assert found.status_code == 200
+    assert found.json()["phone"] == "+639123456789"
+    assert missing.status_code == 404
+    assert invalid_date.status_code == 400
+
+
+def test_booking_can_be_rescheduled_and_cancelled(monkeypatch, tmp_path):
+    client = TestClient(app)
+    monkeypatch.setattr(booking_repository, "BOOKING_FILE", tmp_path / "bookings.json")
+    date_value = _future_weekday()
+
+    created = client.post(
+        "/api/bookings",
+        json={
+            "service": "consultation",
+            "date": date_value,
+            "time": "08:00",
+            "name": "Reschedule Patient",
+            "phone": "+639123456789",
+            "notes": "",
+        },
+    )
+    reference = created.json()["reference"]
+
+    updated = client.patch(
+        f"/api/bookings/{reference}",
+        json={"date": date_value, "time": "09:00", "notes": "Updated"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["time"] == "09:00"
+    assert updated.json()["endTime"] == "09:30"
+    assert updated.json()["notes"] == "Updated"
+
+    availability = client.get("/api/availability", params={"date": date_value})
+    slots = {slot["time"]: slot["status"] for slot in availability.json()["slots"]}
+    assert slots["08:00"] == "open"
+    assert slots["09:00"] == "booked"
+
+    cancelled = client.delete(f"/api/bookings/{reference}")
+    assert cancelled.status_code == 200
+    assert cancelled.json()["message"] == "Booking cancelled."
+    assert client.get(f"/api/bookings/{reference}").status_code == 404
+
+    availability = client.get("/api/availability", params={"date": date_value})
+    slots = {slot["time"]: slot["status"] for slot in availability.json()["slots"]}
+    assert slots["09:00"] == "open"
+
+
+def test_services_route_lists_bookable_services():
+    response = TestClient(app).get("/api/services")
+
+    assert response.status_code == 200
+    assert response.json()["slotMinutes"] == 30
+    assert {item["id"] for item in response.json()["services"]} == {
+        "consultation",
+        "referral",
+        "physical",
+    }

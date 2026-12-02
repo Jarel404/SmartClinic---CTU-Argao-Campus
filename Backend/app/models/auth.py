@@ -18,15 +18,15 @@ class LoginRequest(BaseModel):
 
 
 class ForgotPasswordRequest(BaseModel):
-    email: str = Field(..., min_length=3, max_length=254)
+    id_number: str = Field(..., alias="idNumber", min_length=1, max_length=50)
 
 
 class VerifyOtpRequest(BaseModel):
-    email: str = Field(..., min_length=3, max_length=254)
+    id_number: str = Field(..., alias="idNumber", min_length=1, max_length=50)
     otp: str = Field(..., min_length=1, max_length=8)
 
 
 class ResetPasswordRequest(BaseModel):
-    email: str = Field(..., min_length=3, max_length=254)
+    id_number: str = Field(..., alias="idNumber", min_length=1, max_length=50)
     reset_token: str = Field(..., alias="resetToken", min_length=1)
-    password: str = Field(..., min_length=1)
+    password: str = Field(..., min_length=8, max_length=128)

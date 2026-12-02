@@ -1,11 +1,21 @@
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.auth import router as auth_router
 from app.api.bookings import router as bookings_router
 
 app = FastAPI(title="SmartClinic API")
+
+# The React dev server (Vite) runs on a different port, so allow local origins.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 app.include_router(auth_router, prefix="/api")
 app.include_router(bookings_router, prefix="/api")
 

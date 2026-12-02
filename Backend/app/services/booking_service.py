@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from fastapi import HTTPException
 
-from app.models.bookings import BookingCreate, BookingService
+from app.models.bookings import BookingCreate, BookingService, BookingUpdate
 from app.repositories.booking_repository import list_bookings, save_bookings
 
 SLOT_MINUTES = 30
@@ -233,3 +233,142 @@ def create_booking(request: BookingCreate) -> dict:
         bookings.append(booking)
         save_bookings(bookings)
     return booking
+
+
+# ---------------------------------------------------------------------------
+# Booking lookup and management (query + path parameter routes)
+# ---------------------------------------------------------------------------
+
+
+def list_services() -> dict:
+    """Services the booking page is allowed to offer."""
+    return {
+        "slotMinutes": SLOT_MINUTES,
+        "services": [
+            {"id": service.value, "name": name}
+            for service, name in SERVICES.items()
+        ],
+    }
+
+
+def _find_booking(bookings: list[dict], reference: str) -> dict | None:
+    key = reference.strip().upper()
+    return next(
+        (
+            booking
+            for booking in bookings
+            if str(booking.get("reference", "")).upper() == key
+        ),
+        None,
+    )
+
+
+def get_booking(reference: str) -> dict:
+    booking = _find_booking(list_bookings(), reference)
+    if not booking:
+        raise HTTPException(status_code=404, detail="Booking not found.")
+    return booking
+
+
+def search_bookings(
+    date_value: str | None = None,
+    service_value: str | None = None,
+    phone: str | None = None,
+) -> dict:
+    """Filter bookings with optional query parameters."""
+    if date_value:
+        _parse_date(date_value)
+
+    service = None
+    if service_value:
+        try:
+            service = BookingService(service_value)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Unknown service.")
+
+    digits = re.sub(r"\D", "", phone or "")
+    if phone and not digits:
+        raise HTTPException(status_code=400, detail="Enter a valid phone number.")
+
+    matches = []
+    for booking in list_bookings():
+        if date_value and booking.get("date") != date_value:
+            continue
+        if service and booking.get("service") != service.value:
+            continue
+        if phone and re.sub(r"\D", "", booking.get("phone", "")) != digits:
+            continue
+        matches.append(booking)
+
+    matches.sort(key=lambda item: (item.get("date", ""), item.get("time", "")))
+    return {"count": len(matches), "bookings": matches}
+
+
+def update_booking(reference: str, request: BookingUpdate) -> dict:
+    """Reschedule a booking or edit its service/notes."""
+    changes = request.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(status_code=400, detail="No changes supplied.")
+
+    with _BOOKING_LOCK:
+        bookings = list_bookings()
+        booking = _find_booking(bookings, reference)
+        if not booking:
+            raise HTTPException(status_code=404, detail="Booking not found.")
+
+        service = BookingService(booking["service"])
+        if "service" in changes:
+            try:
+                service = BookingService(changes["service"])
+            except ValueError:
+                raise HTTPException(
+                    status_code=400, detail="This service can't be booked online."
+                )
+
+        new_date = changes.get("date", booking["date"])
+        new_time = changes.get("time", booking["time"])
+        _parse_date(new_date)
+
+        # Exclude this booking while checking the slot, so keeping the same
+        # date/time does not look like a double booking.
+        other_bookings = [item for item in bookings if item is not booking]
+        day = _day_info(new_date, other_bookings)
+        slot = next(
+            (item for item in day["slots"] if item["time"] == new_time), None
+        )
+        if not slot or slot["status"] == "closed":
+            raise HTTPException(
+                status_code=409,
+                detail="The clinic is closed at that date and time.",
+            )
+        if slot["status"] == "booked":
+            raise HTTPException(
+                status_code=409,
+                detail="Sorry, that time was just booked. Choose another.",
+            )
+        if slot["status"] != "open":
+            raise HTTPException(status_code=409, detail="That time is no longer available.")
+
+        booking["service"] = service.value
+        booking["serviceName"] = SERVICES[service]
+        booking["date"] = new_date
+        booking["time"] = new_time
+        booking["endTime"] = _to_time(_to_minutes(new_time) + SLOT_MINUTES)
+        if "notes" in changes:
+            booking["notes"] = (changes["notes"] or "").strip()
+
+        save_bookings(bookings)
+    return booking
+
+
+def cancel_booking(reference: str) -> dict:
+    """Cancel by removing the booking, which opens the slot again."""
+    with _BOOKING_LOCK:
+        bookings = list_bookings()
+        booking = _find_booking(bookings, reference)
+        if not booking:
+            raise HTTPException(status_code=404, detail="Booking not found.")
+
+        bookings.remove(booking)
+        save_bookings(bookings)
+    return {"message": "Booking cancelled.", "reference": booking["reference"]}

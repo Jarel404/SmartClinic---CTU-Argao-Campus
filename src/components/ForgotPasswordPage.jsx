@@ -1,36 +1,42 @@
 import { useEffect, useRef, useState } from "react";
 import AuthLayout, { Button, Field, Icon } from "./AuthLayout";
 
-// Talks to your own server, never directly to the email service.
+// Change this if your Uvicorn server runs on a different port.
+const API_BASE = "http://127.0.0.1:3001/api";
+
 async function api(path, body) {
-  const response = await fetch(`/api/${path}`, {
+  const response = await fetch(`${API_BASE}/${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   }).catch(() => null);
+
   const data = await response?.json().catch(() => null);
-  if (!response?.ok || !data) throw new Error(data?.message || "Could not reach the server.");
+  if (!response?.ok || !data) {
+    throw new Error(data?.detail || data?.message || "Could not reach the server.");
+  }
   return data;
 }
 
 const TITLES = {
+  id: ["Forgot Password", "Enter your ID number to send a verification code"],
   otp: ["Enter Code", "Check your registered email for the code"],
   password: ["New Password", "Choose a password with at least 8 characters"],
   done: ["Password Updated", "You can now log in with your new password"],
 };
 
-export default function ForgotPasswordPage({ idNumber, onBackToLogin }) {
-  const [step, setStep] = useState("otp");
+export default function ForgotPasswordPage({ idNumber: initialId = "", onBackToLogin }) {
+  const [idNumber, setIdNumber] = useState(initialId);
+  const [step, setStep] = useState(initialId ? "otp" : "id");
   const [otp, setOtp] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [resetToken, setResetToken] = useState("");
   const [message, setMessage] = useState("");
-  const [failed, setFailed] = useState(false); // red text for errors
+  const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [beat, setBeat] = useState(0);
 
-  // Shows a loading state and any error while a request runs.
   const run = async (task) => {
     setBusy(true);
     setMessage("");
@@ -45,36 +51,63 @@ export default function ForgotPasswordPage({ idNumber, onBackToLogin }) {
     }
   };
 
-  const sendCode = () =>
+  const sendCode = (targetId = idNumber) =>
     run(async () => {
-      const data = await api("forgot-password", { idNumber });
+      const cleanId = (targetId || "").trim();
+      if (!cleanId) throw new Error("Please enter your ID number.");
+
+      const data = await api("forgot-password", { idNumber: cleanId });
       setOtp("");
-      setMessage(data.message);
+      setStep("otp");
+      setMessage(
+        data.demoOtp
+          ? `${data.message} (Code: ${data.demoOtp})`
+          : data.message
+      );
     });
 
-  // Send the first code when the page opens (only once).
+  // Send the first code when an ID number was already passed in from LoginPage.
   const started = useRef(false);
   useEffect(() => {
-    if (started.current) return;
+    if (started.current || !initialId) return;
     started.current = true;
-    sendCode();
-  }, []);
+    sendCode(initialId);
+  }, [initialId]);
 
   const handleSubmit = (e) => {
     e.preventDefault();
+
+    if (step === "id") {
+      return sendCode(idNumber);
+    }
+
     if (step === "otp") {
       return run(async () => {
-        const data = await api("verify-otp", { idNumber, otp });
+        const data = await api("verify-otp", {
+          idNumber: idNumber.trim(),
+          otp: otp.trim(),
+        });
         setResetToken(data.resetToken);
         setStep("password");
       });
     }
+
+    if (password.length < 8) {
+      setFailed(true);
+      return setMessage("Password must be at least 8 characters.");
+    }
+
     if (password !== confirm) {
       setFailed(true);
       return setMessage("Passwords do not match.");
     }
+
     return run(async () => {
-      await api("reset-password", { idNumber, resetToken, password });
+      await api("reset-password", {
+        idNumber: idNumber.trim(),
+        resetToken,
+        password,
+      });
       setStep("done");
     });
   };
@@ -83,9 +116,11 @@ export default function ForgotPasswordPage({ idNumber, onBackToLogin }) {
     setter(e.target.value);
     setBeat((b) => b + 1);
   };
+
   const backToLogin = () =>
     onBackToLogin ? onBackToLogin() : setMessage("Log in is not connected yet.");
-  const stepNumber = { otp: 1, password: 2, done: 3 }[step];
+
+  const stepNumber = { id: 1, otp: 1, password: 2, done: 3 }[step];
 
   return (
     <AuthLayout panelSide="left" beat={beat} panel={<LockPanel step={stepNumber} />}>
@@ -106,32 +141,76 @@ export default function ForgotPasswordPage({ idNumber, onBackToLogin }) {
           </header>
 
           <form onSubmit={handleSubmit} noValidate key={`${step}-form`}>
+            {step === "id" && (
+              <Field
+                id="idNumber"
+                label="ID Number"
+                icon="user"
+                placeholder="Enter your School or Staff ID"
+                value={idNumber}
+                onChange={type(setIdNumber)}
+              />
+            )}
+
             {step === "otp" && (
-              <Field id="otp" label="Verification Code" icon="key" inputMode="numeric" autoComplete="one-time-code"
-                maxLength={8} placeholder="Enter the code" value={otp} onChange={type(setOtp)} />
+              <Field
+                id="otp"
+                label="Verification Code"
+                icon="key"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={8}
+                placeholder="Enter the 6-digit code"
+                value={otp}
+                onChange={type(setOtp)}
+              />
             )}
 
             {step === "password" && (
               <>
-                <Field id="password" label="New Password" icon="lock" type="password" autoComplete="new-password"
-                  placeholder="Enter new password" value={password} onChange={type(setPassword)} />
-                <Field id="confirm" label="Confirm Password" icon="lock" type="password" autoComplete="new-password"
-                  placeholder="Re-enter new password" value={confirm} onChange={type(setConfirm)} />
+                <Field
+                  id="password"
+                  label="New Password"
+                  icon="lock"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder="Enter new password"
+                  value={password}
+                  onChange={type(setPassword)}
+                />
+                <Field
+                  id="confirm"
+                  label="Confirm Password"
+                  icon="lock"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder="Re-enter new password"
+                  value={confirm}
+                  onChange={type(setConfirm)}
+                />
               </>
             )}
 
-            <p className={failed ? "au-message" : "au-message info"} role="alert">{message && <span key={message}>{message}</span>}</p>
+            <p className={failed ? "au-message" : "au-message info"} role="alert">
+              {message && <span key={message}>{message}</span>}
+            </p>
 
             <Button type="submit" icon="arrow" busy={busy}>
-              {busy ? "Please wait" : { otp: "Verify code", password: "Save password" }[step]}
+              {busy
+                ? "Please wait"
+                : { id: "Send code", otp: "Verify code", password: "Save password" }[step]}
             </Button>
           </form>
 
           <div className="au-foot">
             {step === "otp" && (
-              <button type="button" className="au-link" disabled={busy} onClick={sendCode}>Resend code</button>
+              <button type="button" className="au-link" disabled={busy} onClick={() => sendCode()}>
+                Resend code
+              </button>
             )}
-            <button type="button" className="au-link" onClick={backToLogin}>Back to log in</button>
+            <button type="button" className="au-link" onClick={backToLogin}>
+              Back to log in
+            </button>
           </div>
         </>
       )}
@@ -139,7 +218,6 @@ export default function ForgotPasswordPage({ idNumber, onBackToLogin }) {
   );
 }
 
-// Left side: a lock that opens when the password has been changed.
 function LockPanel({ step }) {
   const steps = ["Verify your code", "Set a new password", "Back to your account"];
   return (
@@ -157,7 +235,8 @@ function LockPanel({ step }) {
           const state = i + 1 < step || step === 3 ? "done" : i + 1 === step ? "now" : "";
           return (
             <li key={name} className={state} aria-current={state === "now" ? "step" : undefined}>
-              <span>{state === "done" ? <Icon name="check" size={14} /> : i + 1}</span>{name}
+              <span>{state === "done" ? <Icon name="check" size={14} /> : i + 1}</span>
+              {name}
             </li>
           );
         })}

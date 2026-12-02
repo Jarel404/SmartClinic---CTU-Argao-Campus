@@ -159,3 +159,77 @@ def test_registered_account_can_log_in_and_duplicate_is_rejected():
     assert logged_in.status_code == 200
     assert logged_in.json()["user"]["email"] == account["email"]
     assert duplicate.status_code == 409
+
+
+def test_password_reset_uses_id_number(monkeypatch):
+    monkeypatch.setattr(auth_service, "DEMO_OTP", "123456")
+    client = TestClient(app)
+    account = {
+        "idNumber": "CTU-RESET-001",
+        "fullName": "Reset Patient",
+        "email": "reset@example.com",
+        "phone": "09115556666",
+        "password": "OldPassword123!",
+    }
+    assert client.post("/api/register", json=account).status_code == 201
+
+    forgot = client.post("/api/forgot-password", json={"idNumber": account["idNumber"]})
+    assert forgot.status_code == 200
+    assert forgot.json()["demoOtp"] == "123456"
+
+    verify = client.post(
+        "/api/verify-otp",
+        json={"idNumber": account["idNumber"], "otp": "123456"},
+    )
+    assert verify.status_code == 200
+    reset_token = verify.json()["resetToken"]
+
+    reset = client.post(
+        "/api/reset-password",
+        json={
+            "idNumber": account["idNumber"],
+            "resetToken": reset_token,
+            "password": "NewPassword123!",
+        },
+    )
+    assert reset.status_code == 200
+
+    old_login = client.post(
+        "/api/login",
+        json={
+            "idNumber": account["idNumber"],
+            "password": account["password"],
+            "role": "user",
+        },
+    )
+    new_login = client.post(
+        "/api/login",
+        json={
+            "idNumber": account["idNumber"],
+            "password": "NewPassword123!",
+            "role": "user",
+        },
+    )
+    assert old_login.status_code == 401
+    assert new_login.status_code == 200
+
+
+def test_password_reset_does_not_disclose_unknown_ids(monkeypatch):
+    monkeypatch.setattr(auth_service, "DEMO_OTP", "")
+    monkeypatch.setattr(auth_service, "RESEND_API_KEY", "")
+    client = TestClient(app)
+
+    known = client.post(
+        "/api/forgot-password",
+        json={"idNumber": "CTU-2026-0001"},
+    )
+    unknown = client.post(
+        "/api/forgot-password",
+        json={"idNumber": "CTU-UNKNOWN-9999"},
+    )
+
+    assert known.status_code == 200
+    assert unknown.status_code == 200
+    assert known.json()["message"] == unknown.json()["message"]
+    assert "demoOtp" in known.json()
+    assert "demoOtp" in unknown.json()

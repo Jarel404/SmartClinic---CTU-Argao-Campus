@@ -1,13 +1,24 @@
 from fastapi import APIRouter, Body, Path, Query
 
-from app.models.bookings import BookingCreate
+from app.models.bookings import BookingCreate, BookingUpdate
 from app.services.booking_service import (
+    cancel_booking,
     create_booking,
     get_availability,
+    get_booking,
     get_calendar,
+    list_services,
+    search_bookings,
+    update_booking,
 )
 
 router = APIRouter()
+
+
+@router.get("/services")
+def services() -> dict:
+    """Bookable services for the frontend service cards."""
+    return list_services()
 
 
 @router.get("/calendar")
@@ -27,6 +38,40 @@ def availability_by_path(
     return get_availability(date)
 
 
+@router.get("/bookings")
+def bookings(
+    date: str | None = Query(None, description="Optional date filter: YYYY-MM-DD"),
+    service: str | None = Query(
+        None, description="Optional service: consultation, referral, or physical"
+    ),
+    phone: str | None = Query(None, description="Optional patient phone number"),
+) -> dict:
+    """Example: /api/bookings?date=2026-12-03&service=consultation"""
+    return search_bookings(date, service, phone)
+
+
 @router.post("/bookings", status_code=201)
 def book_appointment(request: BookingCreate = Body(...)) -> dict:
     return create_booking(request)
+
+
+@router.get("/bookings/{reference}")
+def booking_by_reference(
+    reference: str = Path(..., description="Booking reference, for example SC-A1B2C3D4"),
+) -> dict:
+    return get_booking(reference)
+
+
+@router.patch("/bookings/{reference}")
+def reschedule_booking(
+    request: BookingUpdate = Body(...),
+    reference: str = Path(..., description="Booking reference to update"),
+) -> dict:
+    return update_booking(reference, request)
+
+
+@router.delete("/bookings/{reference}")
+def cancel(
+    reference: str = Path(..., description="Booking reference to cancel"),
+) -> dict:
+    return cancel_booking(reference)

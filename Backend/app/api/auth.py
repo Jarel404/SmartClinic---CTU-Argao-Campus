@@ -84,14 +84,14 @@ def logout(
 async def forgot_password(
     request: ForgotPasswordRequest = Body(...),
 ) -> dict[str, str]:
-    return await request_password_reset(request.email)
+    return await request_password_reset(request.id_number)
 
 
 @router.post("/verify-otp")
 def verify_otp(request: VerifyOtpRequest = Body(...)) -> dict[str, str]:
-    return verify_password_reset(request.email, request.otp)
+    return verify_password_reset(request.id_number, request.otp)
 
 
 @router.post("/reset-password")
 def update_password(request: ResetPasswordRequest = Body(...)) -> dict[str, str]:
-    return reset_password(request.email, request.reset_token, request.password)
+    return reset_password(request.id_number, request.reset_token, request.password)
