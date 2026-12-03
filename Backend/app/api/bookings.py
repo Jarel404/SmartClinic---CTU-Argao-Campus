@@ -1,5 +1,6 @@
-from fastapi import APIRouter, Body, Path, Query
+from fastapi import APIRouter, Body, Depends, Path, Query
 
+from app.api.auth import require_staff
 from app.models.bookings import BookingCreate, BookingUpdate
 from app.services.booking_service import (
     cancel_booking,
@@ -40,6 +41,7 @@ def availability_by_path(
 
 @router.get("/bookings")
 def bookings(
+    _staff: dict = Depends(require_staff),
     date: str | None = Query(None, description="Optional date filter: YYYY-MM-DD"),
     service: str | None = Query(
         None, description="Optional service: consultation, referral, or physical"
@@ -57,6 +59,7 @@ def book_appointment(request: BookingCreate = Body(...)) -> dict:
 
 @router.get("/bookings/{reference}")
 def booking_by_reference(
+    _staff: dict = Depends(require_staff),
     reference: str = Path(..., description="Booking reference, for example SC-A1B2C3D4"),
 ) -> dict:
     return get_booking(reference)
@@ -64,6 +67,7 @@ def booking_by_reference(
 
 @router.patch("/bookings/{reference}")
 def reschedule_booking(
+    _staff: dict = Depends(require_staff),
     request: BookingUpdate = Body(...),
     reference: str = Path(..., description="Booking reference to update"),
 ) -> dict:
@@ -72,6 +76,7 @@ def reschedule_booking(
 
 @router.delete("/bookings/{reference}")
 def cancel(
+    _staff: dict = Depends(require_staff),
     reference: str = Path(..., description="Booking reference to cancel"),
 ) -> dict:
     return cancel_booking(reference)

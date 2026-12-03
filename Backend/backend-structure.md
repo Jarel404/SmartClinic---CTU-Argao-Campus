@@ -9,8 +9,9 @@ python -m app
 ```
 
 Port `3001` matches the `/api` proxy in the Vite configuration. Set
-`RESEND_API_KEY` in `.env` to enable password-reset email delivery. Booking
-records are stored in `data/bookings.json` as demo storage.
+`RESEND_API_KEY` in `.env` to enable password-reset email delivery. Accounts and
+bookings are stored in SQL Server (run `database/schema.sql` in SSMS, then
+`python -m app.seed`).
 
 ## Backend hierarchy
 
@@ -38,13 +39,14 @@ Backend/
 |   |   |-- bookings.py
 |   |-- repositories/
 |   |   |-- __init__.py
+|   |   |-- account_repository.py
 |   |   |-- booking_repository.py
 |   |-- services/
 |       |-- __init__.py
 |       |-- auth_service.py
 |       |-- booking_service.py
-|-- data/                       # Created as needed; ignored by Git
-|   |-- bookings.json           # Created after the first booking
+|-- database/
+|   |-- schema.sql              # Run once in SSMS
 |-- tests/
     |-- __init__.py
     |-- test_bookings.py
@@ -57,11 +59,12 @@ Backend/
 - `app/api/`: defines HTTP routes and request/response behavior.
 - `app/core/config.py`: loads environment variables and provides backend settings.
 - `app/models/`: Pydantic request models and shared enums.
-- `app/repositories/`: reads and writes persisted booking data.
+- `app/repositories/`: SQL Server queries for accounts and bookings.
+- `app/seed.py`: creates the demo accounts (`python -m app.seed`).
 - `app/services/`: booking availability rules, booking creation, password-reset
   flows, password hashing, and email delivery.
-- `data/`: local JSON demo storage; replace with a database before production.
-- `tests/`: API tests. Install `requirements-dev.txt` and run `pytest`.
+- `database/schema.sql`: creates the SmartClinic database and tables.
+- `tests/`: API tests. They use in-memory fakes (see `tests/conftest.py`), so no database is needed. Install `requirements-dev.txt` and run `pytest`.
 
 ## API endpoints
 
@@ -83,5 +86,5 @@ the backend restarts. The frontend stores the token for the current browser tab
 and revalidates it with the API on reload. Calendar, availability, and booking
 endpoints remain public so visitors can book without logging in.
 
-User accounts and password-reset tokens are also temporary in-memory data.
-Booking records use local JSON demo storage.
+Login sessions and password-reset tokens are temporary in-memory data. Accounts
+and bookings are saved in SQL Server.

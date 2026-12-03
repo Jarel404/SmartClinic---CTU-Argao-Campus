@@ -1,8 +1,8 @@
-"""Simple in-memory authentication for the SmartClinic demo.
+"""Authentication for SmartClinic.
 
-The idea is the same as a small practice project:
-plain dictionaries hold the data, and every endpoint calls one clear function.
-Restarting the server clears all of the dictionaries below.
+Accounts are stored in SQL Server (see repositories/account_repository.py).
+Login sessions and password-reset codes are still kept in memory, so they are
+cleared when the backend restarts.
 """
 
 import hashlib
@@ -18,6 +18,7 @@ import httpx
 from fastapi import HTTPException
 
 from app.core.config import DEMO_OTP, MAIL_FROM, RESEND_API_KEY
+from app.repositories import account_repository
 
 logger = logging.getLogger(__name__)
 
@@ -25,9 +26,7 @@ MINUTE = 60
 RESET_WINDOW = 10 * MINUTE
 SESSION_TTL_SECONDS = 8 * 60 * MINUTE
 
-# "Database" tables. They are just dictionaries so the flow is easy to follow.
-_users_by_id: dict[str, dict] = {}
-_users_by_email: dict[str, dict] = {}
+# Temporary in-memory data (cleared when the backend restarts).
 _sessions: dict[str, dict] = {}
 _resets_by_id: dict[str, dict] = {}
 
@@ -36,50 +35,6 @@ _resets_by_id: dict[str, dict] = {}
 class AuthenticatedSession:
     token_hash: str
     user: dict[str, str]
-
-
-SAMPLE_USERS = [
-    {
-        "idNumber": "CTU-2026-0001",
-        "fullName": "Demo Patient",
-        "email": "patient@smartclinic.local",
-        "phone": "09123456789",
-        "password": "Patient123!",
-        "role": "user",
-    },
-    {
-        "idNumber": "SC-ADMIN-001",
-        "fullName": "Demo Administrator",
-        "email": "admin@smartclinic.local",
-        "phone": "09123456780",
-        "password": "Staff123!",
-        "role": "admin",
-    },
-    {
-        "idNumber": "SC-SECRETARY-001",
-        "fullName": "Demo Secretary",
-        "email": "secretary@smartclinic.local",
-        "phone": "09123456781",
-        "password": "Staff123!",
-        "role": "secretary",
-    },
-    {
-        "idNumber": "SC-NURSE-001",
-        "fullName": "Demo Nurse",
-        "email": "nurse@smartclinic.local",
-        "phone": "09123456782",
-        "password": "Staff123!",
-        "role": "nurse",
-    },
-    {
-        "idNumber": "SC-DOCTOR-001",
-        "fullName": "Demo Doctor",
-        "email": "doctor@smartclinic.local",
-        "phone": "09123456783",
-        "password": "Staff123!",
-        "role": "doctor",
-    },
-]
 
 
 # ---------------------------------------------------------------------------
@@ -100,6 +55,10 @@ def _sha256(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+def _hash_password(password: str) -> str:
+    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt(rounds=12)).decode("utf-8")
+
+
 def _public_profile(user: dict) -> dict[str, str]:
     """Only send safe fields to the browser (never the password hash)."""
     return {
@@ -109,41 +68,6 @@ def _public_profile(user: dict) -> dict[str, str]:
         "phone": str(user.get("phone") or ""),
         "role": str(user.get("role") or "user"),
     }
-
-
-def _save_user(
-    id_number: str,
-    full_name: str,
-    email: str,
-    phone: str,
-    password: str,
-    role: str,
-) -> dict:
-    user = {
-        "id_number": id_number.strip(),
-        "full_name": full_name.strip(),
-        "email": _clean_email(email),
-        "phone": phone.strip(),
-        "password_hash": bcrypt.hashpw(
-            password.encode("utf-8"), bcrypt.gensalt(rounds=12)
-        ).decode("utf-8"),
-        "role": role,
-    }
-    _users_by_id[_id_key(user["id_number"])] = user
-    _users_by_email[user["email"]] = user
-    return user
-
-
-# Create the demo accounts when this module is imported.
-for _sample_user in SAMPLE_USERS:
-    _save_user(
-        id_number=_sample_user["idNumber"],
-        full_name=_sample_user["fullName"],
-        email=_sample_user["email"],
-        phone=_sample_user["phone"],
-        password=_sample_user["password"],
-        role=_sample_user["role"],
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -162,20 +86,17 @@ def register_user(
     if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
         raise HTTPException(status_code=400, detail="Enter a valid email address.")
 
-    if _id_key(id_number) in _users_by_id or email in _users_by_email:
-        raise HTTPException(
-            status_code=409,
-            detail="An account with that ID number or email already exists.",
-        )
-
-    user = _save_user(id_number, full_name, email, phone, password, "user")
+    # The database rejects a duplicate ID number or email with a 409.
+    user = account_repository.create_account(
+        id_number, full_name, email, phone, _hash_password(password), "user"
+    )
     return _public_profile(user)
 
 
 def authenticate_user(
     id_number: str, password: str, requested_role: str
 ) -> dict[str, object]:
-    user = _users_by_id.get(_id_key(id_number))
+    user = account_repository.get_account_by_id(id_number)
     if not user:
         raise HTTPException(status_code=401, detail="ID number or password is incorrect.")
 
@@ -262,7 +183,7 @@ async def _send_reset_email(to_email: str, otp: str) -> None:
 
 async def request_password_reset(id_number: str) -> dict[str, str]:
     key = _id_key(id_number)
-    user = _users_by_id.get(key)
+    user = account_repository.get_account_by_id(id_number)
     otp = DEMO_OTP or str(secrets.randbelow(900_000) + 100_000)
 
     message = "If that ID number is registered, a code has been sent."
@@ -303,7 +224,7 @@ def verify_password_reset(id_number: str, otp_value: str) -> dict[str, str]:
 def reset_password(id_number: str, reset_token: str, password: str) -> dict[str, str]:
     key = _id_key(id_number)
     reset = _resets_by_id.get(key)
-    user = _users_by_id.get(key)
+    user = account_repository.get_account_by_id(id_number)
     saved_hash = str(reset.get("reset_token_hash") or "") if reset else ""
 
     token_ok = bool(
@@ -318,8 +239,6 @@ def reset_password(id_number: str, reset_token: str, password: str) -> dict[str,
             status_code=400, detail="Your reset session expired. Start again."
         )
 
-    user["password_hash"] = bcrypt.hashpw(
-        password.encode("utf-8"), bcrypt.gensalt(rounds=12)
-    ).decode("utf-8")
+    account_repository.update_password_hash(user["id_number"], _hash_password(password))
     reset["reset_token_hash"] = None
     return {"message": "Password updated."}

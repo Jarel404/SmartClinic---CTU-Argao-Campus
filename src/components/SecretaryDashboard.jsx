@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { BookingModal, BookingsPanel, TodayBookingsCard } from "./BookingsPanel";
+import { useBookings } from "./bookingsApi";
 import {
   ActivityCard, FormEnd, Hero, HoursCard, MiniList, PATIENT_TYPES, PatientHeader, QuickActions, QueueView,
   StaffShell, StatCards, SuccessBody, toMinutes, to12Hour, useModal, useStaffTools,
@@ -9,16 +11,20 @@ import {
 
 const TABS = [
   { key: "dashboard", label: "Appointments", icon: "calendar" },
+  { key: "bookings", label: "Bookings", icon: "document" },
   { key: "queue", label: "Queue", icon: "queue" },
 ];
 
-export default function SecretaryDashboard({ currentUser, onLogout }) {
+export default function SecretaryDashboard({ currentUser, onLogout, accessToken }) {
   const { data, update, notify, moveTo, toast, hours } = useStaffTools("Secretary");
   const { modal, success, formError, setSuccess, setFormError, open, close } = useModal();
   const [view, setView] = useState("dashboard");
   const [filter, setFilter] = useState("All");
+  const bookingData = useBookings(accessToken);
 
   const { patients, schedule } = data;
+  // A booking's reference is used as the patient ID once it is checked in.
+  const checkedIn = new Set(patients.map((p) => p.id));
   const count = (...stages) => patients.filter((p) => stages.includes(p.assigned));
   const waiting = count("Check-In");
   const doctors = data.staff.filter((m) => m.role === "Doctor" && m.status !== 2);
@@ -71,6 +77,33 @@ export default function SecretaryDashboard({ currentUser, onLogout }) {
     notify(`${name} was added to the queue`);
   };
 
+  // Copies an online booking into today's queue at the check-in stage.
+  const checkInBooking = (booking) => {
+    if (patients.some((p) => p.id === booking.reference)) {
+      notify(`${booking.name} is already in the queue`);
+      return;
+    }
+    update((prev) => ({
+      seq: prev.seq + 1,
+      patients: [...prev.patients, {
+        id: booking.reference,
+        name: booking.name,
+        time: to12Hour(booking.time),
+        type: "Other",
+        phone: booking.phone,
+        reason: booking.notes ? `${booking.serviceName}: ${booking.notes}` : booking.serviceName,
+        assigned: "Check-In",
+      }],
+    }));
+    notify(`${booking.name} checked in from an online booking`);
+  };
+
+  const bookingChanged = (text) => {
+    bookingData.reload();
+    setSuccess(text);
+    notify(text);
+  };
+
   const saveSchedule = (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -115,6 +148,13 @@ export default function SecretaryDashboard({ currentUser, onLogout }) {
       );
     }
 
+    if (modal.type === "booking") {
+      return (
+        <BookingModal key={modal.data.reference} booking={modal.data} token={accessToken} checkedIn={checkedIn}
+          onCheckIn={checkInBooking} onClose={close} onChanged={bookingChanged} />
+      );
+    }
+
     if (modal.type === "schedule") {
       return (
         <>
@@ -154,7 +194,7 @@ export default function SecretaryDashboard({ currentUser, onLogout }) {
     );
   };
 
-  const modalNames = { patient: "Patient details form", schedule: "Manage schedule", patientInfo: "Patient details" };
+  const modalNames = { booking: "Online booking details", patient: "Patient details form", schedule: "Manage schedule", patientInfo: "Patient details" };
   const addButton = <button type="button" className="ad-btn" onClick={() => open("patient")}>+ Add patient</button>;
   const next = waiting[0];
 
@@ -187,9 +227,13 @@ export default function SecretaryDashboard({ currentUser, onLogout }) {
                 empty="Nobody is waiting. New walk-ins will appear here." />
             </section>
 
+            <TodayBookingsCard index={2} {...bookingData} checkedIn={checkedIn}
+              onOpen={(booking) => open("booking", booking)} onCheckIn={checkInBooking} onViewAll={() => goTo("bookings")} />
+
             <QuickActions actions={[
               { label: "Add patient", hint: "Register a walk-in", icon: "patient", onClick: () => open("patient") },
               { label: "Check-in queue", hint: "See who is waiting", icon: "queue", onClick: () => goTo("queue", "Check-In") },
+              { label: "Online bookings", hint: "See who booked", icon: "calendar", onClick: () => goTo("bookings") },
               { label: "Manage schedule", hint: "Set clinic hours", icon: "calendar", onClick: () => open("schedule") },
             ]} />
 
@@ -213,6 +257,11 @@ export default function SecretaryDashboard({ currentUser, onLogout }) {
             <ActivityCard activity={data.activity} index={5} />
           </div>
         </div>
+      )}
+
+      {view === "bookings" && (
+        <BookingsPanel {...bookingData} onReload={bookingData.reload} checkedIn={checkedIn}
+          onOpen={(booking) => open("booking", booking)} onCheckIn={checkInBooking} />
       )}
 
       {view === "queue" && (

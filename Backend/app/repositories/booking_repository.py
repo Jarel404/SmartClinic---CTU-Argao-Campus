@@ -1,40 +1,142 @@
-import json
-import os
-import tempfile
-from pathlib import Path
+"""Booking data stored in SQL Server (table dbo.appointments).
 
-from app.core.config import BACKEND_DIR
+Every function opens its own short connection through get_connection().
+The unique rule on (appointment_date, appointment_time) in the database is what
+stops two people from taking the same slot, even if two requests arrive together.
+"""
 
-BOOKING_FILE = BACKEND_DIR / "data" / "bookings.json"
+from contextlib import closing
+from datetime import date, time
+
+import pyodbc
+from fastapi import HTTPException
+
+from app.core.database import get_connection
+
+SERVICE_NAMES = {
+    "consultation": "Consultation and Treatment",
+    "referral": "Referral",
+    "physical": "Physical Examination",
+}
+
+_COLUMNS = """
+    booking_reference, service, appointment_date, appointment_time,
+    end_time, patient_name, phone, notes, created_at
+"""
 
 
-def list_bookings() -> list[dict]:
-    if not BOOKING_FILE.exists():
-        return []
-    with BOOKING_FILE.open("r", encoding="utf-8") as file:
-        bookings = json.load(file)
-    if not isinstance(bookings, list):
-        raise ValueError("Booking data must contain a JSON list.")
-    return bookings
+def _booking_from_row(row: pyodbc.Row) -> dict:
+    return {
+        "reference": row[0],
+        "service": row[1],
+        "serviceName": SERVICE_NAMES[row[1]],
+        "date": row[2].isoformat(),
+        "time": row[3].strftime("%H:%M"),
+        "endTime": row[4].strftime("%H:%M"),
+        "name": row[5],
+        "phone": row[6],
+        "notes": row[7] or "",
+        "createdAt": row[8].isoformat(timespec="milliseconds") + "Z",
+    }
 
 
-def save_bookings(bookings: list[dict]) -> None:
-    BOOKING_FILE.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path: Path | None = None
+def _slot_taken() -> HTTPException:
+    return HTTPException(
+        status_code=409,
+        detail="Sorry, that time was just booked. Choose another.",
+    )
+
+
+def list_bookings(start_date: str | None = None, end_date: str | None = None) -> list[dict]:
+    """All bookings, or only those between two YYYY-MM-DD dates (inclusive)."""
+    clauses: list[str] = []
+    params: list[date] = []
+    if start_date:
+        clauses.append("appointment_date >= ?")
+        params.append(date.fromisoformat(start_date))
+    if end_date:
+        clauses.append("appointment_date <= ?")
+        params.append(date.fromisoformat(end_date))
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+
+    with closing(get_connection()) as connection:
+        cursor = connection.cursor()
+        cursor.execute(
+            f"SELECT {_COLUMNS} FROM dbo.appointments {where} "
+            "ORDER BY appointment_date, appointment_time",
+            *params,
+        )
+        return [_booking_from_row(row) for row in cursor.fetchall()]
+
+
+def get_booking(reference: str) -> dict | None:
+    with closing(get_connection()) as connection:
+        cursor = connection.cursor()
+        cursor.execute(
+            f"SELECT {_COLUMNS} FROM dbo.appointments WHERE booking_reference = ?",
+            reference.strip().upper(),
+        )
+        row = cursor.fetchone()
+        return _booking_from_row(row) if row else None
+
+
+def create_booking(booking: dict) -> None:
     try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=BOOKING_FILE.parent,
-            prefix="bookings-",
-            suffix=".tmp",
-            delete=False,
-        ) as file:
-            temporary_path = Path(file.name)
-            json.dump(bookings, file, indent=2)
-            file.write("\n")
-        os.replace(temporary_path, BOOKING_FILE)
-    except Exception:
-        if temporary_path is not None:
-            temporary_path.unlink(missing_ok=True)
-        raise
+        with closing(get_connection()) as connection:
+            with connection:
+                connection.cursor().execute(
+                    """
+                    INSERT INTO dbo.appointments
+                      (booking_reference, service, appointment_date, appointment_time,
+                       end_time, patient_name, phone, notes)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    booking["reference"],
+                    booking["service"],
+                    date.fromisoformat(booking["date"]),
+                    time.fromisoformat(booking["time"]),
+                    time.fromisoformat(booking["endTime"]),
+                    booking["name"],
+                    booking["phone"],
+                    booking["notes"],
+                )
+    except pyodbc.IntegrityError as error:
+        raise _slot_taken() from error
+
+
+def update_booking(reference: str, booking: dict) -> None:
+    """Save a rescheduled booking (service, date, time, end time and notes)."""
+    try:
+        with closing(get_connection()) as connection:
+            with connection:
+                cursor = connection.cursor()
+                cursor.execute(
+                    """
+                    UPDATE dbo.appointments
+                    SET service = ?, appointment_date = ?, appointment_time = ?,
+                        end_time = ?, notes = ?
+                    WHERE booking_reference = ?
+                    """,
+                    booking["service"],
+                    date.fromisoformat(booking["date"]),
+                    time.fromisoformat(booking["time"]),
+                    time.fromisoformat(booking["endTime"]),
+                    booking["notes"],
+                    reference.strip().upper(),
+                )
+                if cursor.rowcount == 0:
+                    raise HTTPException(status_code=404, detail="Booking not found.")
+    except pyodbc.IntegrityError as error:
+        raise _slot_taken() from error
+
+
+def delete_booking(reference: str) -> bool:
+    """Remove a booking, which opens its slot again. False if it did not exist."""
+    with closing(get_connection()) as connection:
+        with connection:
+            cursor = connection.cursor()
+            cursor.execute(
+                "DELETE FROM dbo.appointments WHERE booking_reference = ?",
+                reference.strip().upper(),
+            )
+            return cursor.rowcount > 0

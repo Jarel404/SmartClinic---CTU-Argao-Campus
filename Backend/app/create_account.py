@@ -5,7 +5,7 @@ from getpass import getpass
 import bcrypt
 from fastapi import HTTPException
 
-from app.core.account_repository import create_account
+from app.repositories.account_repository import create_account
 
 ROLES = ("admin", "secretary", "nurse", "doctor")
 

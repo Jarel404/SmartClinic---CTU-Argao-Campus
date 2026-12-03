@@ -292,7 +292,7 @@ export default function App() {
     // Staff dashboard
     if (STAFF_PAGES.includes(page) && staff?.role === page) {
       const Dashboard = { admin: AdminDashboard, secretary: SecretaryDashboard, nurse: NurseDashboard, doctor: DoctorDashboard }[page];
-      return <Dashboard currentUser={staff} onLogout={logout} />;
+      return <Dashboard currentUser={staff} onLogout={logout} accessToken={session?.accessToken} />;
     }
 
     // Login page

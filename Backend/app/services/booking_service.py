@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 from fastapi import HTTPException
 
 from app.models.bookings import BookingCreate, BookingService, BookingUpdate
-from app.repositories.booking_repository import list_bookings, save_bookings
+from app.repositories import booking_repository
 
 SLOT_MINUTES = 30
 DAYS_AHEAD = 60
@@ -93,7 +93,9 @@ def _day_info(value: str, bookings: list[dict] | None = None) -> dict:
             else "The clinic is closed on this day."
         )
 
-    current_bookings = list_bookings() if bookings is None else bookings
+    current_bookings = (
+        booking_repository.list_bookings(value, value) if bookings is None else bookings
+    )
     taken = {
         booking["time"] for booking in current_bookings if booking.get("date") == value
     }
@@ -148,8 +150,12 @@ def get_calendar(month: str) -> dict:
 
     year, month_number = parsed_month.year, parsed_month.month
     days = {}
-    bookings = list_bookings()
-    for day_number in range(1, monthrange(year, month_number)[1] + 1):
+    last_day_number = monthrange(year, month_number)[1]
+    bookings = booking_repository.list_bookings(
+        date(year, month_number, 1).isoformat(),
+        date(year, month_number, last_day_number).isoformat(),
+    )
+    for day_number in range(1, last_day_number + 1):
         day = date(year, month_number, day_number).isoformat()
         info = _day_info(day, bookings)
         days[day] = {"state": info["state"], "open": info["open"]}
@@ -182,8 +188,8 @@ def create_booking(request: BookingCreate) -> dict:
     _parse_date(request.date)
 
     with _BOOKING_LOCK:
-        bookings = list_bookings()
-        day = _day_info(request.date, bookings)
+        day_bookings = booking_repository.list_bookings(request.date, request.date)
+        day = _day_info(request.date, day_bookings)
         slot = next(
             (item for item in day["slots"] if item["time"] == request.time), None
         )
@@ -203,7 +209,7 @@ def create_booking(request: BookingCreate) -> dict:
         today = _manila_now().date().isoformat()
         same_number = [
             booking
-            for booking in bookings
+            for booking in booking_repository.list_bookings(start_date=today)
             if booking.get("date", "") >= today
             and re.sub(r"\D", "", booking.get("phone", "")) == digits
         ]
@@ -230,8 +236,9 @@ def create_booking(request: BookingCreate) -> dict:
                 .replace("+00:00", "Z")
             ),
         }
-        bookings.append(booking)
-        save_bookings(bookings)
+        # The database's unique (date, time) rule is the final guard against
+        # two people taking the same slot, and turns a clash into a 409.
+        booking_repository.create_booking(booking)
     return booking
 
 
@@ -251,20 +258,8 @@ def list_services() -> dict:
     }
 
 
-def _find_booking(bookings: list[dict], reference: str) -> dict | None:
-    key = reference.strip().upper()
-    return next(
-        (
-            booking
-            for booking in bookings
-            if str(booking.get("reference", "")).upper() == key
-        ),
-        None,
-    )
-
-
 def get_booking(reference: str) -> dict:
-    booking = _find_booking(list_bookings(), reference)
+    booking = booking_repository.get_booking(reference)
     if not booking:
         raise HTTPException(status_code=404, detail="Booking not found.")
     return booking
@@ -291,7 +286,12 @@ def search_bookings(
         raise HTTPException(status_code=400, detail="Enter a valid phone number.")
 
     matches = []
-    for booking in list_bookings():
+    candidates = (
+        booking_repository.list_bookings(date_value, date_value)
+        if date_value
+        else booking_repository.list_bookings()
+    )
+    for booking in candidates:
         if date_value and booking.get("date") != date_value:
             continue
         if service and booking.get("service") != service.value:
@@ -311,8 +311,7 @@ def update_booking(reference: str, request: BookingUpdate) -> dict:
         raise HTTPException(status_code=400, detail="No changes supplied.")
 
     with _BOOKING_LOCK:
-        bookings = list_bookings()
-        booking = _find_booking(bookings, reference)
+        booking = booking_repository.get_booking(reference)
         if not booking:
             raise HTTPException(status_code=404, detail="Booking not found.")
 
@@ -329,9 +328,13 @@ def update_booking(reference: str, request: BookingUpdate) -> dict:
         new_time = changes.get("time", booking["time"])
         _parse_date(new_date)
 
-        # Exclude this booking while checking the slot, so keeping the same
+        # Leave this booking out while checking the slot, so keeping the same
         # date/time does not look like a double booking.
-        other_bookings = [item for item in bookings if item is not booking]
+        other_bookings = [
+            item
+            for item in booking_repository.list_bookings(new_date, new_date)
+            if item["reference"] != booking["reference"]
+        ]
         day = _day_info(new_date, other_bookings)
         slot = next(
             (item for item in day["slots"] if item["time"] == new_time), None
@@ -357,18 +360,15 @@ def update_booking(reference: str, request: BookingUpdate) -> dict:
         if "notes" in changes:
             booking["notes"] = (changes["notes"] or "").strip()
 
-        save_bookings(bookings)
+        booking_repository.update_booking(booking["reference"], booking)
     return booking
 
 
 def cancel_booking(reference: str) -> dict:
     """Cancel by removing the booking, which opens the slot again."""
     with _BOOKING_LOCK:
-        bookings = list_bookings()
-        booking = _find_booking(bookings, reference)
+        booking = booking_repository.get_booking(reference)
         if not booking:
             raise HTTPException(status_code=404, detail="Booking not found.")
-
-        bookings.remove(booking)
-        save_bookings(bookings)
+        booking_repository.delete_booking(booking["reference"])
     return {"message": "Booking cancelled.", "reference": booking["reference"]}
