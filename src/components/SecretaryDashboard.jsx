@@ -3,7 +3,7 @@ import { BookingModal, BookingsPanel, TodayBookingsCard } from "./BookingsPanel"
 import { useBookings } from "./bookingsApi";
 import {
   ActivityCard, FormEnd, Hero, HoursCard, MiniList, PATIENT_TYPES, PatientHeader, QuickActions, QueueView,
-  StaffShell, StatCards, SuccessBody, toMinutes, to12Hour, useModal, useStaffTools,
+  StaffShell, StatCards, SuccessBody, toMinutes, useModal, useStaffTools,
 } from "./StaffShared";
 
 /* Secretary: front desk. Registers and edits patients, manages bookings and
@@ -16,15 +16,15 @@ const TABS = [
 ];
 
 export default function SecretaryDashboard({ currentUser, onLogout, accessToken }) {
-  const { data, update, notify, moveTo, toast, hours } = useStaffTools("Secretary");
+  const { data, update, notify, moveTo, toast, hours, queue } = useStaffTools(accessToken);
   const { modal, success, formError, setSuccess, setFormError, open, close } = useModal();
   const [view, setView] = useState("dashboard");
   const [filter, setFilter] = useState("All");
   const bookingData = useBookings(accessToken);
 
   const { patients, schedule } = data;
-  // A booking's reference is used as the patient ID once it is checked in.
-  const checkedIn = new Set(patients.map((p) => p.id));
+  // Bookings that already have a visit in today's queue.
+  const checkedIn = new Set(patients.map((p) => p.appointmentReference).filter(Boolean));
   const count = (...stages) => patients.filter((p) => stages.includes(p.assigned));
   const waiting = count("Check-In");
   const doctors = data.staff.filter((m) => m.role === "Doctor" && m.status !== 2);
@@ -38,63 +38,49 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken 
   const actionFor = (patient) =>
     patient.assigned === "Check-In" ? { label: "Send to nurse", onClick: () => moveTo(patient, "With Nurse") } : null;
 
-  const savePatient = (event) => {
+  const savePatient = async (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const name = form.get("name").trim();
     if (!name) return setFormError("Enter the patient's full name.");
     const editing = modal.data;
+    const time = form.get("time");
 
-    if (editing) {
-      update((prev) => ({
-        patients: prev.patients.map((p) => p.id === editing.id ? {
-          ...p, name, type: form.get("type"), phone: form.get("phone").trim(), reason: form.get("reason").trim(),
-          time: form.get("time") ? to12Hour(form.get("time")) : p.time,
-        } : p),
-      }));
-      setSuccess(`${name}'s details were updated.`);
-      notify(`${name}'s details were updated`);
-      return;
+    try {
+      if (editing) {
+        await queue.actions.editVisit(editing.visitId, {
+          name, type: form.get("type"), phone: form.get("phone").trim(), reason: form.get("reason").trim(),
+          ...(time ? { time } : {}),
+        });
+        setSuccess(`${name}'s details were updated.`);
+      } else {
+        await queue.actions.addVisit({
+          name, type: form.get("type"), idNumber: form.get("id").trim(), phone: form.get("phone").trim(),
+          reason: form.get("reason").trim(), time, stage: form.get("assign"),
+        });
+        setSuccess(`${name} was added to the queue.`);
+      }
+    } catch (error) {
+      return setFormError(error.message);
     }
-
-    const typedId = form.get("id").trim();
-    if (typedId && patients.some((p) => p.id === typedId)) {
-      return setFormError("That ID number is already in today's queue.");
-    }
-    update((prev) => ({
-      seq: prev.seq + 1,
-      patients: [...prev.patients, { // first come, first served
-        id: typedId || `NEW${prev.seq + 1}`,
-        name,
-        time: form.get("time") ? to12Hour(form.get("time")) : "Walk-In",
-        type: form.get("type"),
-        phone: form.get("phone").trim(),
-        reason: form.get("reason").trim(),
-        assigned: form.get("assign"),
-      }],
-    }));
-    setSuccess(`${name} was added to the queue.`);
-    notify(`${name} was added to the queue`);
+    notify(editing ? `${name}'s details were updated` : `${name} was added to the queue`);
   };
 
-  // Copies an online booking into today's queue at the check-in stage.
-  const checkInBooking = (booking) => {
-    if (patients.some((p) => p.id === booking.reference)) {
-      notify(`${booking.name} is already in the queue`);
-      return;
+  // An online booking is checked in with the patient's ID number, so their
+  // results can be linked to their account and the booking is marked checked in.
+  const submitCheckIn = async (event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const booking = modal.data;
+    try {
+      await queue.actions.checkInBooking({
+        reference: booking.reference, idNumber: form.get("id").trim(), type: form.get("type") || null,
+      });
+    } catch (error) {
+      return setFormError(error.message);
     }
-    update((prev) => ({
-      seq: prev.seq + 1,
-      patients: [...prev.patients, {
-        id: booking.reference,
-        name: booking.name,
-        time: to12Hour(booking.time),
-        type: "Other",
-        phone: booking.phone,
-        reason: booking.notes ? `${booking.serviceName}: ${booking.notes}` : booking.serviceName,
-        assigned: "Check-In",
-      }],
-    }));
+    bookingData.reload();
+    setSuccess(`${booking.name} was checked in.`);
     notify(`${booking.name} checked in from an online booking`);
   };
 
@@ -130,7 +116,7 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken 
             <label>Patient type
               <select name="type" defaultValue={editing?.type}>{PATIENT_TYPES.map((type) => <option key={type}>{type}</option>)}</select>
             </label>
-            <label>ID number<input name="id" defaultValue={editing?.id} disabled={Boolean(editing)} placeholder="Enter ID number" /></label>
+            <label>ID number<input name="id" defaultValue={editing?.idNumber} disabled={Boolean(editing)} placeholder="Enter ID number" /></label>
             <label>Contact number<input name="phone" type="tel" defaultValue={editing?.phone} placeholder="Enter contact number" /></label>
             {!editing && (
               <label>Send to
@@ -148,10 +134,31 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken 
       );
     }
 
+    if (modal.type === "checkin") {
+      const booking = modal.data;
+      return (
+        <>
+          <p className="ad-kicker">Online booking {booking.reference}</p>
+          <h2>Check in {booking.name}</h2>
+          <form className="ad-form" onSubmit={submitCheckIn} noValidate>
+            <label>ID number (optional)<input name="id" placeholder="Student or employee ID" autoFocus /></label>
+            <label>Patient type
+              <select name="type" defaultValue="">
+                <option value="">Not sure</option>
+                {PATIENT_TYPES.map((type) => <option key={type}>{type}</option>)}
+              </select>
+            </label>
+            <p className="ad-muted wide">With an ID number, this visit's results show up in the patient's own account.</p>
+            <FormEnd error={formError} onCancel={close} saveLabel="Check in" />
+          </form>
+        </>
+      );
+    }
+
     if (modal.type === "booking") {
       return (
         <BookingModal key={modal.data.reference} booking={modal.data} token={accessToken} checkedIn={checkedIn}
-          onCheckIn={checkInBooking} onClose={close} onChanged={bookingChanged} />
+          onCheckIn={(booking) => open("checkin", booking)} onChanged={bookingChanged} />
       );
     }
 
@@ -194,13 +201,13 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken 
     );
   };
 
-  const modalNames = { booking: "Online booking details", patient: "Patient details form", schedule: "Manage schedule", patientInfo: "Patient details" };
+  const modalNames = { checkin: "Check in a booking", booking: "Online booking details", patient: "Patient details form", schedule: "Manage schedule", patientInfo: "Patient details" };
   const addButton = <button type="button" className="ad-btn" onClick={() => open("patient")}>+ Add patient</button>;
   const next = waiting[0];
 
   return (
     <StaffShell user={currentUser} roleLabel="Secretary" tabs={TABS} view={view} onView={goTo} onLogout={onLogout}
-      modal={modalBody()} modalLabel={modal ? modalNames[modal.type] : ""} onCloseModal={close} toast={toast}>
+      modal={modalBody()} modalLabel={modal ? modalNames[modal.type] : ""} onCloseModal={close} toast={toast} notice={queue.error}>
 
       {view === "dashboard" && (
         <div className="ad-view" key="dashboard">
@@ -228,7 +235,7 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken 
             </section>
 
             <TodayBookingsCard index={2} {...bookingData} checkedIn={checkedIn}
-              onOpen={(booking) => open("booking", booking)} onCheckIn={checkInBooking} onViewAll={() => goTo("bookings")} />
+              onOpen={(booking) => open("booking", booking)} onCheckIn={(booking) => open("checkin", booking)} onViewAll={() => goTo("bookings")} />
 
             <QuickActions actions={[
               { label: "Add patient", hint: "Register a walk-in", icon: "patient", onClick: () => open("patient") },
@@ -261,7 +268,7 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken 
 
       {view === "bookings" && (
         <BookingsPanel {...bookingData} onReload={bookingData.reload} checkedIn={checkedIn}
-          onOpen={(booking) => open("booking", booking)} onCheckIn={checkInBooking} />
+          onOpen={(booking) => open("booking", booking)} onCheckIn={(booking) => open("checkin", booking)} />
       )}
 
       {view === "queue" && (

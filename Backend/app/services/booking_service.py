@@ -230,6 +230,7 @@ def create_booking(request: BookingCreate) -> dict:
             "name": name,
             "phone": phone,
             "notes": notes,
+            "status": "booked",
             "createdAt": (
                 datetime.now(timezone.utc)
                 .isoformat(timespec="milliseconds")
@@ -314,6 +315,11 @@ def update_booking(reference: str, request: BookingUpdate) -> dict:
         booking = booking_repository.get_booking(reference)
         if not booking:
             raise HTTPException(status_code=404, detail="Booking not found.")
+        if booking.get("status", "booked") != "booked":
+            raise HTTPException(
+                status_code=409,
+                detail="This booking was already checked in, so it can't be changed.",
+            )
 
         service = BookingService(booking["service"])
         if "service" in changes:
@@ -370,5 +376,10 @@ def cancel_booking(reference: str) -> dict:
         booking = booking_repository.get_booking(reference)
         if not booking:
             raise HTTPException(status_code=404, detail="Booking not found.")
+        if booking.get("status", "booked") != "booked":
+            raise HTTPException(
+                status_code=409,
+                detail="This booking was already checked in, so it can't be changed.",
+            )
         booking_repository.delete_booking(booking["reference"])
     return {"message": "Booking cancelled.", "reference": booking["reference"]}

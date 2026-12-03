@@ -52,3 +52,37 @@ The reset page asks for the ID number, sends a 6-digit code, then lets the user 
 | DELETE | `/api/bookings/{reference}` | Cancel a booking and reopen the slot |
 
 Creating a booking and reading the calendar, availability, and services are public so visitors can book. Listing, reading, updating, and cancelling bookings require a staff login (`Authorization: Bearer <accessToken>`); patient accounts receive `403`. The secretary's **Bookings** tab uses these routes.
+
+## Clinic queue API (staff)
+
+Everything here needs a staff login. The queue, vitals and consultations are stored in SQL Server, so every role sees the same data on any computer.
+
+| Method | Route | Who | Purpose |
+| --- | --- | --- | --- |
+| GET | `/api/clinic/queue` | any staff | Today's patients, records and activity (the secretary gets no clinical records) |
+| POST | `/api/clinic/visits` | secretary | Add a walk-in or manually registered patient |
+| POST | `/api/clinic/check-in` | secretary | Check in an online booking (optional ID number links the patient's account) |
+| PATCH | `/api/clinic/visits/{id}` | secretary | Edit patient details |
+| POST | `/api/clinic/visits/{id}/stage` | secretary, nurse, doctor | Move one step: Check-In → With Nurse → With Doctor → Done |
+| POST | `/api/clinic/visits/{id}/vitals` | nurse | Record vital signs (required before sending to the doctor) |
+| POST | `/api/clinic/visits/{id}/consultation` | doctor | Save the consultation (required before completing the visit) |
+| GET | `/api/me/visits` | patient | The signed-in patient's finished visits (My Results) |
+| GET | `/api/health` | anyone | Checks that the backend can reach SQL Server |
+
+Checking in a booking also marks the booking `checked_in`, so it can no longer be rescheduled or cancelled.
+
+Still saved in the browser only: the staff list and clinic hours on the admin page.
+
+## Before a demo
+
+The whole system needs the database. Check this list first:
+
+1. The computer that runs SQL Server is on, awake and reachable.
+2. `Backend/.env` has `DB_CONNECTION_STRING` for that server.
+3. Start the backend (`python -m app` in `Backend`), then open `http://127.0.0.1:3001/api/health`. It should show `{"status":"ok","database":"connected"}`.
+4. Start the website (`npm run dev`) and log in as the secretary, nurse and doctor in different browsers to show the shared queue.
+5. If login or booking shows "Could not connect to SQL Server", the database is unreachable. Check steps 1 to 3.
+
+## Git branches
+
+`main` has the latest work. `merge-backend` is out of date, so do not use it. Update with `git checkout main` and `git pull`.

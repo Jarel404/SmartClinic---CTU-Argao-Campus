@@ -30,26 +30,35 @@ Backend/
 |   |   |-- __init__.py
 |   |   |-- auth.py
 |   |   |-- bookings.py
+|   |   |-- clinic.py
+|   |   |-- health.py
 |   |-- core/
 |   |   |-- __init__.py
 |   |   |-- config.py
+|   |   |-- database.py
 |   |-- models/
 |   |   |-- __init__.py
 |   |   |-- auth.py
 |   |   |-- bookings.py
+|   |   |-- clinic.py
 |   |-- repositories/
 |   |   |-- __init__.py
 |   |   |-- account_repository.py
 |   |   |-- booking_repository.py
+|   |   |-- clinic_repository.py
 |   |-- services/
 |       |-- __init__.py
 |       |-- auth_service.py
 |       |-- booking_service.py
+|       |-- clinic_service.py
 |-- database/
 |   |-- schema.sql              # Run once in SSMS
 |-- tests/
     |-- __init__.py
+    |-- conftest.py
+    |-- test_auth.py
     |-- test_bookings.py
+    |-- test_clinic.py
 ```
 
 ## Responsibilities
@@ -59,7 +68,8 @@ Backend/
 - `app/api/`: defines HTTP routes and request/response behavior.
 - `app/core/config.py`: loads environment variables and provides backend settings.
 - `app/models/`: Pydantic request models and shared enums.
-- `app/repositories/`: SQL Server queries for accounts and bookings.
+- `app/repositories/`: SQL Server queries for accounts, bookings, and the clinic queue (patients, visits, vitals, consultations).
+- `app/services/clinic_service.py`: queue rules, who may move a patient, and check-in from bookings.
 - `app/seed.py`: creates the demo accounts (`python -m app.seed`).
 - `app/services/`: booking availability rules, booking creation, password-reset
   flows, password hashing, and email delivery.

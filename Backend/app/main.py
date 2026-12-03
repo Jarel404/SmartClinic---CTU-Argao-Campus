@@ -5,6 +5,8 @@ from fastapi.responses import JSONResponse
 
 from app.api.auth import router as auth_router
 from app.api.bookings import router as bookings_router
+from app.api.clinic import router as clinic_router
+from app.api.health import router as health_router
 
 app = FastAPI(title="SmartClinic API")
 
@@ -18,6 +20,8 @@ app.add_middleware(
 
 app.include_router(auth_router, prefix="/api")
 app.include_router(bookings_router, prefix="/api")
+app.include_router(clinic_router, prefix="/api")
+app.include_router(health_router, prefix="/api")
 
 
 @app.exception_handler(HTTPException)

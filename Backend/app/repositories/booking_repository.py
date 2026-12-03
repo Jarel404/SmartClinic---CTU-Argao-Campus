@@ -21,7 +21,7 @@ SERVICE_NAMES = {
 
 _COLUMNS = """
     booking_reference, service, appointment_date, appointment_time,
-    end_time, patient_name, phone, notes, created_at
+    end_time, patient_name, phone, notes, created_at, status
 """
 
 
@@ -37,6 +37,7 @@ def _booking_from_row(row: pyodbc.Row) -> dict:
         "phone": row[6],
         "notes": row[7] or "",
         "createdAt": row[8].isoformat(timespec="milliseconds") + "Z",
+        "status": row[9],
     }
 
 

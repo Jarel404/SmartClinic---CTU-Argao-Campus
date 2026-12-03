@@ -1,0 +1,94 @@
+from fastapi import APIRouter, Body, Depends, HTTPException, Path
+
+from app.api.auth import require_session, require_staff
+from app.models.clinic import (
+    BookingCheckIn,
+    ConsultationIn,
+    StageChange,
+    VisitCreate,
+    VisitUpdate,
+    VitalsIn,
+)
+from app.services import clinic_service
+from app.services.auth_service import AuthenticatedSession
+
+router = APIRouter()
+
+
+def _only(*roles: str):
+    """Allow only these staff roles (everyone else gets 403)."""
+
+    def check(user: dict = Depends(require_staff)) -> dict:
+        if user["role"] not in roles:
+            raise HTTPException(status_code=403, detail="Your role cannot do this.")
+        return user
+
+    return check
+
+
+def _patient_only(session: AuthenticatedSession = Depends(require_session)) -> dict:
+    if session.user["role"] != "user":
+        raise HTTPException(status_code=403, detail="Only patients can read their own results.")
+    return session.user
+
+
+@router.get("/clinic/queue")
+def queue(user: dict = Depends(require_staff)) -> dict:
+    """Today's shared queue. The secretary does not receive clinical records."""
+    return clinic_service.get_queue(user)
+
+
+@router.post("/clinic/visits", status_code=201)
+def add_visit(
+    request: VisitCreate = Body(...), user: dict = Depends(_only("secretary"))
+) -> dict:
+    return clinic_service.register_visit(user, request)
+
+
+@router.post("/clinic/check-in", status_code=201)
+def check_in(
+    request: BookingCheckIn = Body(...), user: dict = Depends(_only("secretary"))
+) -> dict:
+    return clinic_service.check_in_booking(user, request)
+
+
+@router.patch("/clinic/visits/{visit_id}")
+def edit_visit(
+    visit_id: int = Path(..., ge=1),
+    request: VisitUpdate = Body(...),
+    user: dict = Depends(_only("secretary")),
+) -> dict:
+    return clinic_service.edit_visit(user, visit_id, request)
+
+
+@router.post("/clinic/visits/{visit_id}/stage")
+def move_visit(
+    visit_id: int = Path(..., ge=1),
+    request: StageChange = Body(...),
+    user: dict = Depends(_only("secretary", "nurse", "doctor")),
+) -> dict:
+    return clinic_service.change_stage(user, visit_id, request.stage)
+
+
+@router.post("/clinic/visits/{visit_id}/vitals", status_code=201)
+def add_vitals(
+    visit_id: int = Path(..., ge=1),
+    request: VitalsIn = Body(...),
+    user: dict = Depends(_only("nurse")),
+) -> dict:
+    return clinic_service.record_vitals(user, visit_id, request)
+
+
+@router.post("/clinic/visits/{visit_id}/consultation", status_code=201)
+def add_consultation(
+    visit_id: int = Path(..., ge=1),
+    request: ConsultationIn = Body(...),
+    user: dict = Depends(_only("doctor")),
+) -> dict:
+    return clinic_service.save_consultation(user, visit_id, request)
+
+
+@router.get("/me/visits")
+def my_visits(user: dict = Depends(_patient_only)) -> dict:
+    """A patient's own finished visits (for My Results)."""
+    return clinic_service.my_visits(user)

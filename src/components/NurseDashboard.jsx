@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   ActivityCard, FlagChips, FormEnd, Hero, HoursCard, MiniList, PatientHeader, QuickActions, QueueView, RecordBody,
-  RecordsView, StaffShell, StatCards, SuccessBody, VitalsFields, VitalsList, checkVitals, latestOf, makeDocument,
+  RecordsView, StaffShell, StatCards, SuccessBody, VitalsFields, VitalsList, checkVitals, latestOf,
   readVitals, useModal, useStaffTools, vitalFlags,
 } from "./StaffShared";
 
@@ -16,8 +16,8 @@ const TABS = [
 const STAGE_KEYS = ["Check-In", "With Nurse", "With Doctor"];
 const CHECKUP = "Initial checkup";
 
-export default function NurseDashboard({ currentUser, onLogout }) {
-  const { data, update, notify, moveTo, toast, hours } = useStaffTools("Nurse");
+export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
+  const { data, notify, moveTo, toast, hours, queue } = useStaffTools(accessToken);
   const { modal, success, formError, setSuccess, setFormError, open, close } = useModal();
   const [view, setView] = useState("dashboard");
   const [filter, setFilter] = useState("All");
@@ -42,7 +42,7 @@ export default function NurseDashboard({ currentUser, onLogout }) {
       : { label: "Record vitals", onClick: () => open("checkup", patient) };
   };
 
-  const saveCheckup = (event) => {
+  const saveCheckup = async (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const patient = patients.find((p) => p.id === form.get("patient"));
@@ -52,13 +52,11 @@ export default function NurseDashboard({ currentUser, onLogout }) {
     const problem = checkVitals(vitals);
     if (problem) return setFormError(problem);
 
-    update((prev) => ({
-      seq: prev.seq + 1,
-      documents: [makeDocument(prev.seq + 1, {
-        patientId: patient.id, name: patient.name, type: CHECKUP, by: "nurse",
-        reason: patient.reason, vitals, notes: form.get("notes").trim(),
-      }), ...prev.documents],
-    }));
+    try {
+      await queue.actions.recordVitals(patient.visitId, { ...vitals, notes: form.get("notes").trim() });
+    } catch (error) {
+      return setFormError(error.message);
+    }
     const flags = vitalFlags(vitals);
     setSuccess(`Checkup recorded for ${patient.name}.`);
     notify(flags.length ? `Checkup recorded for ${patient.name} (${flags.join(", ").toLowerCase()})` : `Checkup recorded for ${patient.name}`);
@@ -81,7 +79,7 @@ export default function NurseDashboard({ currentUser, onLogout }) {
             <form className="ad-form" onSubmit={saveCheckup} noValidate>
               <label className="wide">Patient
                 <select name="patient" defaultValue={modal.data?.id || mine[0].id}>
-                  {mine.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.id})</option>)}
+                  {mine.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.displayId})</option>)}
                 </select>
               </label>
               <VitalsFields />
@@ -129,7 +127,7 @@ export default function NurseDashboard({ currentUser, onLogout }) {
 
   return (
     <StaffShell user={currentUser} roleLabel="Nurse" tabs={TABS} view={view} onView={goTo} onLogout={onLogout}
-      modal={modalBody()} modalLabel={modal ? modalNames[modal.type] : ""} onCloseModal={close} toast={toast}>
+      modal={modalBody()} modalLabel={modal ? modalNames[modal.type] : ""} onCloseModal={close} toast={toast} notice={queue.error}>
 
       {view === "dashboard" && (
         <div className="ad-view" key="dashboard">

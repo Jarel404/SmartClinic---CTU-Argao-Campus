@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import headerLogo from "../assets/CTU Logo.png";
 import MyResults from "./MyResults";
+import { useMyVisits } from "./clinicApi";
 
 /* There is no database yet: changes are kept only while the patient stays
    logged in. Save them to your server inside onSaveProfile later. */
@@ -229,7 +230,8 @@ function Field({ field, value, editing, error, onChange, extra }) {
   );
 }
 
-export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, onChangePassword, onBook }) {
+export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, onChangePassword, onBook, accessToken }) {
+  const results = useMyVisits(accessToken);
   const [view, setView] = useState("profile"); // "profile" or "results"
   const jumpTo = useRef(""); // section to scroll to after leaving My Results
   const [saved, setSaved] = useState(() => normalizePatient(patient));
@@ -535,7 +537,7 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
                   <button type="button" className="vp-btn line" onClick={() => setView("profile")}>Continue editing</button>
                 </div>
               )}
-              <MyResults visits={saved.visits}
+              <MyResults visits={results.visits} error={results.error}
                 onBook={onBook && (() => leave(() => onBook("consultation")))} />
             </div>
           ) : (

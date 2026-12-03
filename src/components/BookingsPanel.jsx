@@ -80,7 +80,7 @@ export function BookingsPanel({ bookings, loading, error, onReload, checkedIn, o
       ) : (
         <ul className="ad-list">
           {shown.map((booking, i) => {
-            const done = checkedIn.has(booking.reference);
+            const done = booking.status === "checked_in" || checkedIn.has(booking.reference);
             const isToday = booking.date === today;
             return (
               <li key={booking.reference} className="ad-row" style={{ "--i": i }}>
@@ -141,7 +141,7 @@ export function TodayBookingsCard({ bookings, loading, error, checkedIn, onOpen,
                 <span className="ad-avatar soft">{initials(booking.name)}</span>
                 <span><strong>{booking.name}</strong><small>{to12Hour(booking.time)} · {booking.serviceName}</small></span>
               </button>
-              {checkedIn.has(booking.reference)
+              {booking.status === "checked_in" || checkedIn.has(booking.reference)
                 ? <span className="ad-muted">Checked in</span>
                 : <button type="button" className="ad-next" onClick={() => onCheckIn(booking)}>Check in →</button>}
             </li>
@@ -155,7 +155,7 @@ export function TodayBookingsCard({ bookings, loading, error, checkedIn, onOpen,
 
 /* ---------- Pop-up: details, reschedule, cancel ---------- */
 
-export function BookingModal({ booking, token, checkedIn, onCheckIn, onClose, onChanged }) {
+export function BookingModal({ booking, token, checkedIn, onCheckIn, onChanged }) {
   const [mode, setMode] = useState("details"); // details | reschedule | cancel
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -167,7 +167,7 @@ export function BookingModal({ booking, token, checkedIn, onCheckIn, onClose, on
 
   const today = manilaToday();
   const isToday = booking.date === today;
-  const done = checkedIn.has(booking.reference);
+  const done = booking.status === "checked_in" || checkedIn.has(booking.reference);
 
   // Look up the open times whenever the chosen date changes.
   useEffect(() => {
@@ -276,10 +276,10 @@ export function BookingModal({ booking, token, checkedIn, onCheckIn, onClose, on
         <div><dt>Notes</dt><dd>{booking.notes || "None"}</dd></div>
       </dl>
       <div className="ad-form-actions">
-        <button type="button" onClick={() => setMode("reschedule")}>Reschedule</button>
-        <button type="button" onClick={() => setMode("cancel")}>Cancel booking</button>
+        <button type="button" disabled={done} onClick={() => setMode("reschedule")}>Reschedule</button>
+        <button type="button" disabled={done} onClick={() => setMode("cancel")}>Cancel booking</button>
         <button type="button" className="save" style={{ gridColumn: "1 / -1" }} disabled={done || !isToday}
-          onClick={() => { onCheckIn(booking); onClose(); }}>
+          onClick={() => onCheckIn(booking)}>
           {done ? "Already in the queue" : isToday ? "Check in →" : "Check-in opens on the booking day"}
         </button>
       </div>

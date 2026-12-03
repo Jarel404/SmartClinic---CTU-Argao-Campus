@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import headerLogo from "../assets/CTU Logo.png";
+import { useClinicQueue } from "./clinicApi";
 
 /* Pieces shared by the Admin, Secretary, Nurse and Doctor dashboards.
 
-   There is no database yet. Until the backend stores clinic data, everything
-   entered here is kept in this browser (localStorage) so a nurse logging in
-   after a secretary can see the same patients. Replace useClinicData() with
-   calls to your server later. */
+   The patient queue, vitals, consultations and activity come from the backend
+   (SQL Server) through useClinicQueue(), so every role sees the same data.
+   Only the staff list and clinic hours shown on the admin page are still kept
+   in this browser (localStorage). */
 
 export const PATIENT_TYPES = ["Student", "Teacher", "Worker", "Other"];
 
@@ -99,17 +100,6 @@ function clinicTime(date) {
   };
 }
 
-function manilaStamp() {
-  const now = new Date();
-  return {
-    iso: now.toLocaleDateString("en-CA", { timeZone: "Asia/Manila" }),
-    date: now.toLocaleDateString("en-US", { timeZone: "Asia/Manila" }),
-    time: now.toLocaleTimeString("en-US", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" }),
-  };
-}
-
-export const makeDocument = (seq, fields) => ({ id: `doc-${seq}`, ...manilaStamp(), ...fields });
-
 export const latestOf = (documents, patientId, type) =>
   documents.find((d) => d.patientId === patientId && d.type === type);
 
@@ -150,10 +140,10 @@ export function checkVitals(vitals) {
   return "";
 }
 
-/* ---------- Shared demo data ---------- */
+/* ---------- Data saved in this browser (staff list and clinic hours only) ---------- */
 
-const STORE_KEY = "smartclinic.demo.v1";
-const EMPTY_DATA = { seq: 0, patients: [], documents: [], staff: [], schedule: INITIAL_SCHEDULE, activity: [] };
+const STORE_KEY = "smartclinic.local.v1";
+const EMPTY_DATA = { seq: 0, staff: [], schedule: INITIAL_SCHEDULE };
 
 function loadData() {
   try {
@@ -167,7 +157,7 @@ function loadData() {
 function useClinicData() {
   const [data, setData] = useState(loadData);
 
-  // Another browser tab (for example a nurse) changed the data.
+  // Another browser tab changed the saved staff list or hours.
   useEffect(() => {
     const onStorage = (event) => event.key === STORE_KEY && setData(loadData());
     window.addEventListener("storage", onStorage);
@@ -190,8 +180,9 @@ function useClinicData() {
 }
 
 // Everything a dashboard needs: shared data, hours, notices and common actions.
-export function useStaffTools(roleLabel) {
-  const [data, update] = useClinicData();
+export function useStaffTools(token) {
+  const [local, update] = useClinicData();
+  const queue = useClinicQueue(token);
   const [toast, setToast] = useState(null);
   const [now, setNow] = useState(() => new Date());
   const toastKey = useRef(0);
@@ -207,28 +198,31 @@ export function useStaffTools(roleLabel) {
     return () => clearTimeout(timer);
   }, [toast]);
 
+  // The server writes the activity feed; this only shows a short message.
   const notify = (text) => {
     toastKey.current += 1;
     setToast({ key: toastKey.current, text });
-    update((prev) => ({
-      seq: prev.seq + 1,
-      activity: [{ key: prev.seq + 1, text, by: roleLabel, stamp: manilaStamp().time }, ...prev.activity].slice(0, 8),
-    }));
   };
 
-  const moveTo = (patient, stage) => {
+  const moveTo = async (patient, stage) => {
     if (patient.assigned === stage) return;
-    update((prev) => ({ patients: prev.patients.map((p) => (p.id === patient.id ? { ...p, assigned: stage } : p)) }));
-    notify(stage === "Done" ? `${patient.name}'s visit is complete` : `${patient.name} moved to ${stage}`);
+    try {
+      const result = await queue.actions.moveStage(patient.visitId, stage);
+      notify(result.message);
+    } catch (error) {
+      notify(error.message);
+      queue.reload();
+    }
   };
 
+  // Clears only what this browser keeps: the staff list and clinic hours.
   const reset = () => {
     update({ ...EMPTY_DATA, schedule: INITIAL_SCHEDULE });
     setToast(null);
   };
 
   const time = clinicTime(now);
-  const todaySessions = data.schedule.filter((session) => session.days.includes(time.day));
+  const todaySessions = local.schedule.filter((session) => session.days.includes(time.day));
   const openSession = todaySessions.find((s) => time.minutes >= toMinutes(s.open) && time.minutes < toMinutes(s.close));
   const nextSession = todaySessions.find((s) => toMinutes(s.open) > time.minutes);
   const hours = {
@@ -242,7 +236,8 @@ export function useStaffTools(roleLabel) {
     clockText: now.toLocaleTimeString("en-US", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" }),
   };
 
-  return { data, update, notify, moveTo, reset, toast, hours };
+  const data = { ...local, patients: queue.patients, documents: queue.documents, activity: queue.activity };
+  return { data, update, notify, moveTo, reset, toast, hours, queue };
 }
 
 // State for the pop-up window used by every dashboard.
@@ -302,7 +297,7 @@ export function SearchBox({ label, query, onQuery }) {
 }
 
 // Page frame: header with the role's own tabs, content, pop-up window and notices.
-export function StaffShell({ user, roleLabel, tabs, view, onView, onLogout, modal, modalLabel, onCloseModal, toast, onReset, children }) {
+export function StaffShell({ user, roleLabel, tabs, view, onView, onLogout, modal, modalLabel, onCloseModal, toast, onReset, notice, children }) {
   const rawName = user?.name || "";
   const isNumber = /^[\d\s-]*$/.test(rawName); // an ID number is not a name
   const displayName = isNumber || !rawName ? roleLabel : rawName;
@@ -343,12 +338,13 @@ export function StaffShell({ user, roleLabel, tabs, view, onView, onLogout, moda
       </header>
 
       <main className="ad-wrap ad-main">
+        {notice && <p className="ad-notice" role="alert">{notice}</p>}
         {children}
         <p className="ad-note">
-          No database yet: clinic data is saved in this browser only.
+          Clinic data is saved in SQL Server and shared by all staff.
           {onReset && (
             <> <button type="button" className="ad-link"
-              onClick={() => window.confirm("Delete all demo patients, records and staff in this browser?") && onReset()}>
+              onClick={() => window.confirm("Clear the staff list and clinic hours saved in this browser? Patient records are not affected.") && onReset()}>
               Reset demo data
             </button></>
           )}
@@ -488,7 +484,7 @@ export function MiniList({ patients, onOpen, actionFor, flagsFor, empty }) {
           <li key={patient.id} style={{ "--i": i }}>
             <button type="button" className="ad-person" onClick={() => onOpen(patient)}>
               <span className="ad-avatar soft">{initials(patient.name)}</span>
-              <span><strong>{patient.name}</strong><small>{patient.id} · {patient.type} · {patient.time}</small>
+              <span><strong>{patient.name}</strong><small>{patient.displayId} · {patient.type} · {patient.time}</small>
                 <FlagChips flags={flagsFor?.(patient)} /></span>
             </button>
             {action && (
@@ -512,7 +508,7 @@ export function QueueView({
   const search = query.trim().toLowerCase();
   const scoped = patients.filter((p) => stageKeys.includes(p.assigned));
   const shown = scoped.filter(
-    (p) => (filter === "All" || p.assigned === filter) && `${p.name} ${p.id}`.toLowerCase().includes(search)
+    (p) => (filter === "All" || p.assigned === filter) && `${p.name} ${p.displayId}`.toLowerCase().includes(search)
   );
 
   return (
@@ -543,7 +539,7 @@ export function QueueView({
               <li key={`${patient.id}-${patient.assigned}`} className="ad-row" style={{ "--i": i }}>
                 <button type="button" className="ad-person" onClick={() => onOpen(patient)}>
                   <span className="ad-avatar soft">{initials(patient.name)}</span>
-                  <span><strong>{patient.name}</strong><small>{patient.id} · {patient.type} · {patient.time}</small>
+                  <span><strong>{patient.name}</strong><small>{patient.displayId} · {patient.type} · {patient.time}</small>
                     <FlagChips flags={flagsFor?.(patient)} /></span>
                 </button>
                 <span className={`ad-status ${stage.tone}`}><Icon name={stage.icon} />{stage.label}</span>
@@ -567,7 +563,7 @@ export function QueueView({
 export function RecordsView({ kicker = "Medical records", title = "Documents", button, documents, onOpen, emptyText, emptyAction, onEmptyAction }) {
   const [query, setQuery] = useState("");
   const search = query.trim().toLowerCase();
-  const shown = documents.filter((d) => `${d.name} ${d.patientId}`.toLowerCase().includes(search));
+  const shown = documents.filter((d) => `${d.name} ${d.displayId}`.toLowerCase().includes(search));
 
   return (
     <section className="ad-view ad-card ad-panel" key="documents">
@@ -621,7 +617,7 @@ export function PatientHeader({ patient, kicker = "Patient details" }) {
       <p className="ad-kicker">{kicker}</p>
       <div className="ad-person large">
         <span className="ad-avatar">{initials(patient.name)}</span>
-        <div><h2>{patient.name}</h2><small>{patient.id}</small></div>
+        <div><h2>{patient.name}</h2><small>{patient.displayId}</small></div>
       </div>
       <StageTrack patient={patient} />
     </>
@@ -755,8 +751,8 @@ body { margin: 0; }
 .ad-logo strong { font-size:1.35rem; color:var(--navy); }
 .ad-logo em { color:#d89b00; font-style:normal; }
 .ad .ad-logo small { font-size:.78rem; font-weight:600; color:var(--navy); }
-.ad-tabs { position:relative; display:grid; grid-template-columns:repeat(var(--n, 3), 128px); padding:4px; border:1px solid var(--line); border-radius:30px; background:#fff; }
-.ad-tabs i { position:absolute; top:4px; bottom:4px; left:4px; width:128px; border-radius:30px; background:var(--blue); transition:transform .35s cubic-bezier(.4,1.3,.5,1); }
+.ad-tabs { position:relative; display:grid; grid-template-columns:repeat(var(--n, 3), 150px); padding:4px; border:1px solid var(--line); border-radius:30px; background:#fff; }
+.ad-tabs i { position:absolute; top:4px; bottom:4px; left:4px; width:150px; border-radius:30px; background:var(--blue); transition:transform .35s cubic-bezier(.4,1.3,.5,1); }
 .ad .ad-tabs button { position:relative; display:flex; align-items:center; justify-content:center; gap:7px; padding:7px 0; border:0; border-radius:30px; background:none; color:var(--navy); font-size:.82rem; font-weight:600; transition:color .25s; }
 .ad .ad-tabs button[aria-current] { color:#fff; }
 .ad-tabs svg { width:17px; height:17px; }
@@ -769,6 +765,7 @@ body { margin: 0; }
 .ad .ad-logout:hover { background:#fdf0ee; }
 
 .ad-main { padding:22px 0 32px; }
+.ad-notice { margin:0 0 14px; padding:10px 14px; border:1px solid #f1c0c0; border-radius:12px; background:#fdecec; color:#9b1c1c; font-size:.86rem; font-weight:600; }
 .ad-view { animation:ad-up .4s ease backwards; }
 
 /* Welcome banner */

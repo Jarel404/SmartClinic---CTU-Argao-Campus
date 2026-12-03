@@ -15,8 +15,8 @@ const TABS = [
   { key: "documents", label: "Records", icon: "file" },
 ];
 
-export default function AdminDashboard({ currentUser, onLogout }) {
-  const { data, update, notify, reset, toast, hours } = useStaffTools("Admin");
+export default function AdminDashboard({ currentUser, onLogout, accessToken }) {
+  const { data, update, notify, reset, toast, hours, queue } = useStaffTools(accessToken);
   const { modal, success, formError, setSuccess, setFormError, open, close } = useModal();
   const [view, setView] = useState("dashboard");
   const [filter, setFilter] = useState("All");
@@ -150,7 +150,7 @@ export default function AdminDashboard({ currentUser, onLogout }) {
 
   return (
     <StaffShell user={currentUser} roleLabel="Admin" tabs={TABS} view={view} onView={goTo} onLogout={onLogout}
-      modal={modalBody()} modalLabel={modal ? modalNames[modal.type] : ""} onCloseModal={close} toast={toast} onReset={reset}>
+      modal={modalBody()} modalLabel={modal ? modalNames[modal.type] : ""} onCloseModal={close} toast={toast} onReset={reset} notice={queue.error}>
 
       {view === "dashboard" && (
         <div className="ad-view" key="dashboard">

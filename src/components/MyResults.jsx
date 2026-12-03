@@ -2,8 +2,8 @@ import { useState } from "react";
 
 /* "My Results", shown inside View Profile. Patients can only read it.
 
-   There is no database yet, so "visits" is empty. Later, load the patient's
-   visits from your server and pass them in. One visit looks like this
+   The visits come from the server (GET /api/me/visits): the patient's
+   finished visits, linked to their account by ID number. One visit looks like this
    (everything except id and date is optional):
 
    {
@@ -134,7 +134,7 @@ function Visit({ visit, open, onToggle, index }) {
   );
 }
 
-export default function MyResults({ visits = [], onBook }) {
+export default function MyResults({ visits = [], error = "", onBook }) {
   const [tab, setTab] = useState("history");
   const [openId, setOpenId] = useState(null);
 
@@ -166,6 +166,7 @@ export default function MyResults({ visits = [], onBook }) {
           <div>
             <h2 id="mr-title">My Results</h2>
             <p>Your clinic visits, findings and documents.</p>
+            {error && <p role="alert" style={{ color: "#9b1c1c", fontWeight: 600 }}>{error}</p>}
           </div>
           <span className="mr-lock"><Icon name="lock" />View only</span>
         </div>

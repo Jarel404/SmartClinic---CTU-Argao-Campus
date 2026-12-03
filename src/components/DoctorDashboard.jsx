@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   ActivityCard, FlagChips, FormEnd, Hero, HoursCard, MiniList, PatientHeader, QuickActions, QueueView, RecordBody,
-  RecordsView, StaffShell, StatCards, SuccessBody, VitalsList, latestOf, makeDocument, useModal, useStaffTools,
+  RecordsView, StaffShell, StatCards, SuccessBody, VitalsList, latestOf, useModal, useStaffTools,
   vitalFlags,
 } from "./StaffShared";
 
@@ -17,8 +17,8 @@ const STAGE_KEYS = ["With Doctor", "Done"];
 const CHECKUP = "Initial checkup";
 const CONSULT = "Consultation";
 
-export default function DoctorDashboard({ currentUser, onLogout }) {
-  const { data, update, notify, moveTo, toast, hours } = useStaffTools("Doctor");
+export default function DoctorDashboard({ currentUser, onLogout, accessToken }) {
+  const { data, notify, moveTo, toast, hours, queue } = useStaffTools(accessToken);
   const { modal, success, formError, setSuccess, setFormError, open, close } = useModal();
   const [view, setView] = useState("dashboard");
   const [filter, setFilter] = useState("All");
@@ -45,23 +45,23 @@ export default function DoctorDashboard({ currentUser, onLogout }) {
       : { label: "Open chart", onClick: () => open("patientInfo", patient) };
   };
 
-  const saveConsultation = (event) => {
+  const saveConsultation = async (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const patient = patients.find((p) => p.id === modal.data.id);
     const diagnosis = form.get("diagnosis").trim();
     if (!diagnosis) return setFormError("Enter the diagnosis or assessment.");
 
-    update((prev) => ({
-      seq: prev.seq + 1,
-      documents: [makeDocument(prev.seq + 1, {
-        patientId: patient.id, name: patient.name, type: CONSULT, by: "doctor",
-        reason: patient.reason, diagnosis,
+    try {
+      await queue.actions.saveConsultation(patient.visitId, {
+        diagnosis,
         medications: form.get("medications").split("\n").map((m) => m.trim()).filter(Boolean),
         followUp: form.get("followUp").trim(), selfCare: form.get("selfCare").trim(),
         warningSigns: form.get("warningSigns").trim(), notes: form.get("notes").trim(),
-      }), ...prev.documents],
-    }));
+      });
+    } catch (error) {
+      return setFormError(error.message);
+    }
     setSuccess(`Consultation saved for ${patient.name}.`);
     notify(`Consultation saved for ${patient.name}`);
   };
@@ -129,7 +129,7 @@ export default function DoctorDashboard({ currentUser, onLogout }) {
 
   return (
     <StaffShell user={currentUser} roleLabel="Doctor" tabs={TABS} view={view} onView={goTo} onLogout={onLogout}
-      modal={modalBody()} modalLabel={modal ? modalNames[modal.type] : ""} onCloseModal={close} toast={toast}>
+      modal={modalBody()} modalLabel={modal ? modalNames[modal.type] : ""} onCloseModal={close} toast={toast} notice={queue.error}>
 
       {view === "dashboard" && (
         <div className="ad-view" key="dashboard">
