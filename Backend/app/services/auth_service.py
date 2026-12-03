@@ -198,8 +198,12 @@ async def request_password_reset(id_number: str) -> dict[str, str]:
         "reset_token_hash": None,
         "expires_at": time.time() + RESET_WINDOW,
     }
-    if DEMO_OTP or not RESEND_API_KEY:
+    
+    is_patient = user["role"] == "user"
+    if DEMO_OTP or (not RESEND_API_KEY and is_patient):
         return {"message": message, "demoOtp": otp}
+    if not RESEND_API_KEY:
+        return {"message": message}
 
     await _send_reset_email(str(user["email"]), otp)
     return {"message": message}
