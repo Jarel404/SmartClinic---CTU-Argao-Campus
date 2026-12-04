@@ -9,6 +9,8 @@ export const SERVICE_OPTIONS = [
 ];
 
 const REFRESH_MS = 30000;
+let apiFailureCount = 0;
+let apiCircuitOpenUntil = 0;
 
 // Today in Manila as YYYY-MM-DD, so "today" matches the clinic and not the laptop.
 export const manilaToday = () =>
@@ -21,24 +23,39 @@ export const formatBookingDate = (date, long = false) =>
   });
 
 export async function staffRequest(token, path, options = {}) {
-  const response = await fetch(`/api/${path}`, {
-    ...options,
-    headers: {
-      ...(options.body ? { "Content-Type": "application/json" } : {}),
-      Authorization: `Bearer ${token}`,
-    },
-  }).catch(() => null);
-  const data = await response?.json().catch(() => null);
-  if (!response?.ok || !data) {
-    const error = new Error(
-      response?.status === 401
-        ? "Your session expired. Please log in again."
-        : data?.message || "Can't reach the booking server. Please try again."
-    );
-    error.status = response?.status;
-    throw error;
+  if (Date.now() < apiCircuitOpenUntil) {
+    throw new Error("The server is temporarily unavailable. Please try again shortly.");
   }
-  return data;
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const response = await fetch(`/api/${path}`, {
+      ...options,
+      headers: {
+        ...(options.body ? { "Content-Type": "application/json" } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+    }).catch(() => null);
+    const data = await response?.json().catch(() => null);
+    if (response?.ok && data) {
+      apiFailureCount = 0;
+      return data;
+    }
+    if (response && response.status !== 408 && response.status !== 429 && response.status < 500) {
+      apiFailureCount = 0;
+      const error = new Error(
+        response.status === 401
+          ? "Your session expired. Please log in again."
+          : data?.message || "The booking request could not be completed."
+      );
+      error.status = response.status;
+      throw error;
+    }
+    if (attempt === 0) await new Promise((resolve) => window.setTimeout(resolve, 300));
+  }
+
+  apiFailureCount += 1;
+  if (apiFailureCount >= 3) apiCircuitOpenUntil = Date.now() + 15000;
+  throw new Error("Can't reach the booking server. Please try again.");
 }
 
 // Loads every booking and refreshes quietly every 30 seconds.

@@ -4,6 +4,7 @@ from app.api.auth import require_session, require_staff
 from app.models.clinic import (
     BookingCheckIn,
     ConsultationIn,
+    ProfileUpdate,
     StageChange,
     VisitCreate,
     VisitUpdate,
@@ -92,3 +93,16 @@ def add_consultation(
 def my_visits(user: dict = Depends(_patient_only)) -> dict:
     """A patient's own finished visits (for My Results)."""
     return clinic_service.my_visits(user)
+
+
+@router.get("/me/profile")
+def my_profile(user: dict = Depends(_patient_only)) -> dict:
+    return clinic_service.get_profile(user)
+
+
+@router.patch("/me/profile")
+def save_my_profile(
+    request: ProfileUpdate = Body(...),
+    user: dict = Depends(_patient_only),
+) -> dict:
+    return {"profile": clinic_service.update_profile(user, request.model_dump())}

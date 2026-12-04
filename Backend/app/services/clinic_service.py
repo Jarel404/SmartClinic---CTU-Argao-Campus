@@ -73,6 +73,33 @@ def _role_label(role: str) -> str:
     return role.capitalize()
 
 
+def get_profile(user: dict) -> dict:
+    profile = repo.get_profile(user["idNumber"])
+    if not profile:
+        profile = {
+            "fullName": user["fullName"], "patientType": "Other",
+            "phone": user["phone"], "email": user["email"],
+        }
+    profile["idNumber"] = user["idNumber"]
+    profile.setdefault("role", "user")
+    return profile
+
+
+def update_profile(user: dict, profile: dict) -> dict:
+    email = str(profile["email"]).strip().lower()
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise HTTPException(status_code=400, detail="Enter a valid email address.")
+
+    account_repository.update_profile(
+        user["idNumber"], str(profile["fullName"]).strip(), email, str(profile["phone"]).strip()
+    )
+    repo.upsert_profile(user["idNumber"], profile)
+    profile["email"] = email
+    profile["idNumber"] = user["idNumber"]
+    profile.setdefault("role", "user")
+    return profile
+
+
 def _log(user: dict, text: str) -> None:
     repo.add_activity(text, user["role"], user["idNumber"])
 

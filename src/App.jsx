@@ -43,6 +43,18 @@ export default function App() {
   const [staff, setStaff] = useState(null);
   const [session, setSession] = useState(null);
   const [authChecking, setAuthChecking] = useState(true);
+
+  const loadPatientProfile = async (accessToken, user) => {
+    try {
+      const response = await fetch("/api/me/profile", {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      const data = await response.json();
+      return response.ok ? { ...user, ...data } : user;
+    } catch {
+      return user;
+    }
+  };
   const [authNotice, setAuthNotice] = useState("");
   const [navigate, curtain] = usePageTransition(setPage);
 
@@ -95,7 +107,7 @@ export default function App() {
         if (!active) return;
         setSession({ accessToken, user, expiresAt });
         if (user.role === "user") {
-          setPatient(user);
+          setPatient(await loadPatientProfile(accessToken, user));
           setPage("patient");
         } else {
           setStaff({ idNumber: user.idNumber, name: user.fullName, role: user.role });
@@ -173,6 +185,7 @@ export default function App() {
       setSession({ accessToken, user, expiresAt });
       setAuthNotice("");
       if (user.role === "user") {
+        user = await loadPatientProfile(accessToken, user);
         goTo("patient", () => {
           setPatient(user);
           setStaff(null);
@@ -194,6 +207,26 @@ export default function App() {
     setSession(null);
     setPatient(null);
     setStaff(null);
+  };
+
+  const savePatientProfile = async (profile) => {
+    if (!session?.accessToken) return { ok: false, message: "Please log in again." };
+    try {
+      const response = await fetch("/api/me/profile", {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${session.accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(profile),
+      });
+      const data = await response.json();
+      if (!response.ok) return { ok: false, message: data.message || "Could not save the profile." };
+      setPatient({ ...patient, ...data.profile });
+      return { ok: true, profile: data.profile };
+    } catch {
+      return { ok: false, message: "Could not reach the server. Please try again." };
+    }
   };
 
   const logout = async (destination = "login") => {
@@ -279,7 +312,7 @@ export default function App() {
           patient={patient}
           onBack={() => goTo("patient")}
           onLogout={logout}
-          onSaveProfile={setPatient}
+          onSaveProfile={savePatientProfile}
           accessToken={session?.accessToken}
           onBook={startBooking}
           onChangePassword={() => {

@@ -65,10 +65,21 @@ def fake_database(monkeypatch):
             raise HTTPException(status_code=404, detail="Account not found.")
         account["password_hash"] = password_hash
 
+    def update_profile(id_number, full_name, email, phone):
+        account = accounts.get(id_number.strip().casefold())
+        if not account:
+            raise HTTPException(status_code=404, detail="Account not found.")
+        if any(a["email"] == email and a is not account for a in accounts.values()):
+            raise HTTPException(status_code=409, detail="That email is already in use.")
+        account["full_name"] = full_name
+        account["email"] = email
+        account["phone"] = phone
+
     monkeypatch.setattr(account_repository, "create_account", add_account)
     monkeypatch.setattr(account_repository, "get_account_by_id", get_by_id)
     monkeypatch.setattr(account_repository, "get_account_by_email", get_by_email)
     monkeypatch.setattr(account_repository, "update_password_hash", update_hash)
+    monkeypatch.setattr(account_repository, "update_profile", update_profile)
 
     def list_staff():
         return [
@@ -163,6 +174,39 @@ def fake_database(monkeypatch):
             if patient["id_number"] == id_number and not patient["account_id"]:
                 patient["account_id"] = id_number
 
+    def get_profile(id_number):
+        patient = next((p for p in patients if p["id_number"] == id_number.strip().casefold()
+                        or p["id_number"] == id_number), None)
+        if not patient:
+            account = accounts.get(id_number.strip().casefold())
+            if not account:
+                return None
+            return {
+                "fullName": account["full_name"], "patientType": "Other",
+                "phone": account["phone"], "email": account["email"],
+                "priorityCategory": "None",
+            }
+        return {key: patient.get(key, "") for key in (
+            "fullName", "patientType", "phone", "email", "sex", "birthdate",
+            "yearLevel", "homeAddress", "course", "section", "department", "position",
+            "emergencyName", "emergencyRelationship", "emergencyPhone", "bloodType",
+            "priorityCategory", "allergies", "medications", "conditions", "photoUrl",
+        )}
+
+    def upsert_profile(id_number, profile):
+        patient = next((p for p in patients if p["id_number"] == id_number), None)
+        if patient:
+            patient.update(profile)
+            patient["id_number"] = id_number
+            return
+        account = accounts.get(id_number.strip().casefold())
+        patients.append({
+            "patient_id": next_id("patient"), "id_number": id_number,
+            "account_id": id_number if account else None,
+            "name": profile["fullName"], "type": profile["patientType"], "phone": profile["phone"],
+            **profile,
+        })
+
     def visit_view(v):
         patient = next(p for p in patients if p["patient_id"] == v["patient_id"])
         booking = next((b for b in bookings if b["reference"] == v["appointment_id"]), None)
@@ -251,6 +295,7 @@ def fake_database(monkeypatch):
     for name, function in {
         "find_patient_by_id_number": find_by_id_number, "find_patient_by_contact": find_by_contact,
         "create_patient": create_patient, "update_patient": update_patient, "link_account": link_account,
+        "get_profile": get_profile, "upsert_profile": upsert_profile,
         "find_active_visit": find_active_visit, "create_visit": create_visit, "get_visit": get_visit,
         "list_visits": list_visits, "list_finished_visits_for": list_finished, "update_visit": update_visit,
         "set_stage": set_stage, "get_appointment": get_appointment, "add_vitals": add_vitals,

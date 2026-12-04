@@ -24,6 +24,11 @@ dist-ssr
 *.sw?
 
 .env
+Backend/.env
+Backend/.env.local
 node_modules
 server/users.json
 server/bookings*.json
+.pytest_cache/
+__pycache__/
+.coverage

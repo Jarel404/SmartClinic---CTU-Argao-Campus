@@ -133,6 +133,92 @@ def link_account(id_number: str) -> None:
             )
 
 
+def get_profile(id_number: str) -> dict | None:
+    with closing(get_connection()) as connection:
+        cursor = connection.cursor()
+        cursor.execute(
+            """
+            SELECT p.full_name, p.patient_type, p.phone, p.email, p.sex, p.birthdate,
+                   p.year_level, p.home_address, p.course, p.section, p.department,
+                   p.position, p.emergency_name, p.emergency_relationship,
+                   p.emergency_phone, p.blood_type, p.priority_category, p.allergies,
+                   p.current_medications, p.medical_conditions, p.photo_url
+            FROM dbo.patients p
+            JOIN dbo.accounts a ON a.account_id = p.account_id
+            WHERE LOWER(a.id_number) = LOWER(?)
+            """,
+            id_number.strip(),
+        )
+        row = cursor.fetchone()
+        if not row:
+            return None
+        return {
+            "fullName": row[0] or "", "patientType": row[1] or "Other",
+            "phone": row[2] or "", "email": row[3] or "",
+            "sex": row[4] or "",
+            "birthdate": row[5].isoformat() if hasattr(row[5], "isoformat") else (row[5] or ""),
+            "yearLevel": row[6] or "", "homeAddress": row[7] or "",
+            "course": row[8] or "", "section": row[9] or "",
+            "department": row[10] or "", "position": row[11] or "",
+            "emergencyName": row[12] or "", "emergencyRelationship": row[13] or "",
+            "emergencyPhone": row[14] or "", "bloodType": row[15] or "",
+            "priorityCategory": row[16] or "None", "allergies": row[17] or "",
+            "medications": row[18] or "", "conditions": row[19] or "",
+            "photoUrl": row[20] or "",
+        }
+
+
+def upsert_profile(id_number: str, profile: dict) -> None:
+    from datetime import date
+
+    birthdate = profile["birthdate"] or None
+    try:
+        birthdate = date.fromisoformat(birthdate) if birthdate else None
+    except ValueError:
+        birthdate = None
+
+    with closing(get_connection()) as connection:
+        with connection:
+            cursor = connection.cursor()
+            cursor.execute(
+                """
+                UPDATE dbo.patients
+                SET full_name = ?, patient_type = ?, phone = ?, email = ?, sex = ?,
+                    birthdate = ?, year_level = ?, home_address = ?, course = ?, section = ?,
+                    department = ?, position = ?, emergency_name = ?, emergency_relationship = ?,
+                    emergency_phone = ?, blood_type = ?, priority_category = ?, allergies = ?,
+                    current_medications = ?, medical_conditions = ?, photo_url = ?,
+                    updated_at = SYSUTCDATETIME()
+                WHERE account_id = (SELECT account_id FROM dbo.accounts WHERE LOWER(id_number) = LOWER(?))
+                """,
+                profile["fullName"], profile["patientType"], profile["phone"], profile["email"],
+                profile["sex"], birthdate, profile["yearLevel"], profile["homeAddress"],
+                profile["course"], profile["section"], profile["department"], profile["position"],
+                profile["emergencyName"], profile["emergencyRelationship"], profile["emergencyPhone"],
+                profile["bloodType"], profile["priorityCategory"], profile["allergies"],
+                profile["medications"], profile["conditions"], profile["photoUrl"], id_number.strip(),
+            )
+            if cursor.rowcount == 0:
+                cursor.execute(
+                    """
+                    INSERT INTO dbo.patients
+                      (id_number, account_id, full_name, patient_type, phone, email, sex, birthdate,
+                       year_level, home_address, course, section, department, position,
+                       emergency_name, emergency_relationship, emergency_phone, blood_type,
+                       priority_category, allergies, current_medications, medical_conditions, photo_url)
+                    SELECT ?, account_id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                    FROM dbo.accounts WHERE LOWER(id_number) = LOWER(?)
+                    """,
+                    id_number.strip(), profile["fullName"], profile["patientType"], profile["phone"],
+                    profile["email"], profile["sex"], birthdate, profile["yearLevel"],
+                    profile["homeAddress"], profile["course"], profile["section"], profile["department"],
+                    profile["position"], profile["emergencyName"], profile["emergencyRelationship"],
+                    profile["emergencyPhone"], profile["bloodType"], profile["priorityCategory"],
+                    profile["allergies"], profile["medications"], profile["conditions"], profile["photoUrl"],
+                    id_number.strip(),
+                )
+
+
 # ------------------------------------------------------------------ visits
 
 

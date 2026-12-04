@@ -233,3 +233,45 @@ def test_password_reset_does_not_disclose_unknown_ids(monkeypatch):
     assert known.json()["message"] == unknown.json()["message"]
     assert "demoOtp" in known.json()
     assert "demoOtp" in unknown.json()
+
+
+def test_patient_profile_requires_login_and_can_be_updated():
+    client = TestClient(app)
+    assert client.get("/api/me/profile").status_code == 401
+
+    login = client.post(
+        "/api/login",
+        json={
+            "idNumber": "CTU-2026-0001",
+            "password": "Patient123!",
+            "role": "user",
+        },
+    )
+    headers = {"Authorization": f"Bearer {login.json()['accessToken']}"}
+    updated = client.patch(
+        "/api/me/profile",
+        headers=headers,
+        json={
+            "fullName": "Demo Patient Updated",
+            "email": "patient.updated@smartclinic.local",
+            "phone": "09999999999",
+            "patientType": "Student",
+            "sex": "Female",
+            "birthdate": "2004-05-10",
+            "homeAddress": "Argao, Cebu",
+            "course": "BSIT",
+            "yearLevel": "3rd Year",
+            "section": "3B",
+            "emergencyName": "Test Contact",
+            "emergencyPhone": "09123450000",
+            "bloodType": "O+",
+            "priorityCategory": "PWD",
+            "allergies": "Seafood",
+        },
+    )
+
+    assert updated.status_code == 200
+    profile = client.get("/api/me/profile", headers=headers).json()
+    assert profile["fullName"] == "Demo Patient Updated"
+    assert profile["email"] == "patient.updated@smartclinic.local"
+    assert profile["course"] == "BSIT"

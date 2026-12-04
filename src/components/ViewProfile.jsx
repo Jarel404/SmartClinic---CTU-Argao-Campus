@@ -3,9 +3,6 @@ import headerLogo from "../assets/CTU Logo.png";
 import MyResults from "./MyResults";
 import { useMyVisits } from "./clinicApi";
 
-/* There is no database yet: changes are kept only while the patient stays
-   logged in. Save them to your server inside onSaveProfile later. */
-
 const options = (list, blank) => [
   ...(blank ? [{ value: "", label: blank }] : []),
   ...list.map((item) => ({ value: item, label: item })),
@@ -312,9 +309,14 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
 
   const notify = (text, bad) => setToast({ text, bad, key: Date.now() });
 
-  const store = (next) => {
+  const store = async (next) => {
+    const result = await onSaveProfile?.(next);
+    if (result?.ok === false) {
+      notify(result.message || "Could not save the profile", true);
+      return false;
+    }
     setSaved(next);
-    onSaveProfile?.(next);
+    return true;
   };
 
   const startEdit = (key) => {
@@ -336,14 +338,19 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
     setErrors((previous) => ({ ...previous, [key]: undefined }));
   };
 
-  const finishSave = () => {
+  const finishSave = async () => {
     const next = {
       ...draft,
       fullName: draft.fullName.trim(),
       email: draft.email.trim(),
       priorityVerified: draft.priorityCategory === saved.priorityCategory && saved.priorityVerified,
     };
-    store(next);
+    const result = await onSaveProfile?.(next);
+    if (result?.ok === false) {
+      notify(result.message || "Could not save the profile", true);
+      return;
+    }
+    setSaved(next);
     setDraft(next);
     setEditing(false);
     setDialog(null);

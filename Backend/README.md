@@ -51,6 +51,13 @@ The reset page asks for the ID number, sends a 6-digit code, then lets the user 
 | PATCH | `/api/bookings/{reference}` | Reschedule or edit service/notes |
 | DELETE | `/api/bookings/{reference}` | Cancel a booking and reopen the slot |
 
+## Patient profile API
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| GET | `/api/me/profile` | Read the signed-in patient's persisted profile |
+| PATCH | `/api/me/profile` | Update account and patient profile details |
+
 Creating a booking and reading the calendar, availability, and services are public so visitors can book. Listing, reading, updating, and cancelling bookings require a staff login (`Authorization: Bearer <accessToken>`); patient accounts receive `403`. The secretary's **Bookings** tab uses these routes.
 
 ## Clinic queue API (staff)
@@ -92,6 +99,16 @@ Nothing clinical is kept in the browser any more.
 ## Running the tests
 
 `python -m pytest` from the `Backend` folder. The tests that use the `sql_db` fixture run the real repository SQL on an in-memory SQLite copy of `database/schema.sql`; they need `sqlglot` (in `requirements-dev.txt`) and are skipped without it.
+
+GitHub Actions runs pytest, the Vite production build, and lint on every push and pull request.
+
+## API and reliability targets
+
+- Export the submission OpenAPI file with `py export_openapi.py` from the `Backend` folder.
+- Booking and profile routes require bearer sessions; public calendar, availability, and booking creation routes remain intentionally public.
+- Target 95% of page loads within 3 seconds and 95% of API responses within 1 second on the final deployed network.
+- The frontend retries transient network, timeout, and 5xx responses once and opens a 15-second UI circuit cooldown after repeated failures.
+- `/api/health` reports SQL Server connectivity; the UI shows a safe retry or session-expired message when API calls fail.
 
 ## Before a demo
 

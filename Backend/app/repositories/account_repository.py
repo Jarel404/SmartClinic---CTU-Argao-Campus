@@ -98,6 +98,22 @@ def update_password_hash(id_number: str, password_hash: str) -> None:
                 raise HTTPException(status_code=404, detail="Account not found.")
 
 
+def update_profile(id_number: str, full_name: str, email: str, phone: str) -> None:
+    try:
+        with closing(get_connection()) as connection:
+            with connection:
+                cursor = connection.cursor()
+                cursor.execute(
+                    "UPDATE dbo.accounts SET full_name = ?, email = ?, phone = ? "
+                    "WHERE LOWER(id_number) = LOWER(?)",
+                    full_name.strip(), email.strip().lower(), phone.strip(), id_number.strip(),
+                )
+                if cursor.rowcount == 0:
+                    raise HTTPException(status_code=404, detail="Account not found.")
+    except pyodbc.IntegrityError as error:
+        raise HTTPException(status_code=409, detail="That email is already in use.") from error
+
+
 # ---------------------------------------------------------------------------
 # Staff management (used by the admin screens)
 # ---------------------------------------------------------------------------

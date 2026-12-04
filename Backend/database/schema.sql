@@ -88,7 +88,10 @@ BEGIN
             CONSTRAINT CK_patients_type CHECK (patient_type IN (N'Student', N'Teacher', N'Worker', N'Other')),
         phone                   NVARCHAR(30)  NULL,
         email                   NVARCHAR(254) NULL,
+        sex                     NVARCHAR(20)  NULL,
+        birthdate               DATE          NULL,
         course                  NVARCHAR(80)  NULL,
+        year_level              NVARCHAR(20)  NULL,
         section                 NVARCHAR(40)  NULL,
         department              NVARCHAR(80)  NULL,
         position                NVARCHAR(80)  NULL,
@@ -96,9 +99,12 @@ BEGIN
         emergency_name          NVARCHAR(120) NULL,
         emergency_relationship  NVARCHAR(60)  NULL,
         emergency_phone         NVARCHAR(30)  NULL,
+        blood_type              NVARCHAR(5)   NULL,
+        priority_category       NVARCHAR(30)  NULL,
         allergies               NVARCHAR(500) NULL,
         current_medications     NVARCHAR(500) NULL,
         medical_conditions      NVARCHAR(500) NULL,
+        photo_url               NVARCHAR(MAX) NULL,
         created_at              DATETIME2(3)  NOT NULL CONSTRAINT DF_patients_created DEFAULT (SYSUTCDATETIME()),
         updated_at              DATETIME2(3)  NOT NULL CONSTRAINT DF_patients_updated DEFAULT (SYSUTCDATETIME())
     );
@@ -106,6 +112,15 @@ BEGIN
     CREATE UNIQUE INDEX UX_patients_id_number ON dbo.patients (id_number) WHERE id_number IS NOT NULL;
     CREATE INDEX IX_patients_name ON dbo.patients (full_name);
 END
+GO
+
+/* Profile columns for existing SmartClinic databases. */
+IF COL_LENGTH(N'dbo.patients', N'sex') IS NULL ALTER TABLE dbo.patients ADD sex NVARCHAR(20) NULL;
+IF COL_LENGTH(N'dbo.patients', N'birthdate') IS NULL ALTER TABLE dbo.patients ADD birthdate DATE NULL;
+IF COL_LENGTH(N'dbo.patients', N'year_level') IS NULL ALTER TABLE dbo.patients ADD year_level NVARCHAR(20) NULL;
+IF COL_LENGTH(N'dbo.patients', N'blood_type') IS NULL ALTER TABLE dbo.patients ADD blood_type NVARCHAR(5) NULL;
+IF COL_LENGTH(N'dbo.patients', N'priority_category') IS NULL ALTER TABLE dbo.patients ADD priority_category NVARCHAR(30) NULL;
+IF COL_LENGTH(N'dbo.patients', N'photo_url') IS NULL ALTER TABLE dbo.patients ADD photo_url NVARCHAR(MAX) NULL;
 GO
 
 IF OBJECT_ID(N'dbo.visits', N'U') IS NULL

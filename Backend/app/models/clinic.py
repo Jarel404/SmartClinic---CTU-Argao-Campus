@@ -36,6 +36,30 @@ class BookingCheckIn(BaseModel):
     type: Optional[PatientType] = None  # keep the saved type unless the secretary picks one
 
 
+class ProfileUpdate(BaseModel):
+    fullName: str = Field(..., min_length=1, max_length=120)
+    email: str = Field(..., min_length=3, max_length=254)
+    phone: str = Field(..., min_length=7, max_length=30)
+    patientType: PatientType = "Other"
+    sex: Optional[str] = Field(default="", max_length=20)
+    birthdate: Optional[str] = Field(default="", max_length=10)
+    homeAddress: Optional[str] = Field(default="", max_length=255)
+    course: Optional[str] = Field(default="", max_length=80)
+    yearLevel: Optional[str] = Field(default="", max_length=20)
+    section: Optional[str] = Field(default="", max_length=40)
+    department: Optional[str] = Field(default="", max_length=80)
+    position: Optional[str] = Field(default="", max_length=80)
+    emergencyName: Optional[str] = Field(default="", max_length=120)
+    emergencyRelationship: Optional[str] = Field(default="", max_length=60)
+    emergencyPhone: Optional[str] = Field(default="", max_length=30)
+    bloodType: Optional[str] = Field(default="", max_length=5)
+    priorityCategory: Optional[str] = Field(default="", max_length=30)
+    allergies: Optional[str] = Field(default="", max_length=500)
+    medications: Optional[str] = Field(default="", max_length=500)
+    conditions: Optional[str] = Field(default="", max_length=500)
+    photoUrl: Optional[str] = Field(default="", max_length=2_800_000)
+
+
 class VitalsIn(BaseModel):
     bloodPressure: Optional[str] = Field(default="", max_length=10)
     temperature: Optional[str] = Field(default="", max_length=10)
