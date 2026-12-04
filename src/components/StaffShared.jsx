@@ -1,13 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import headerLogo from "../assets/CTU Logo.png";
-import { useClinicQueue } from "./clinicApi";
+import { useClinicHours, useClinicQueue } from "./clinicApi";
 
 /* Pieces shared by the Admin, Secretary, Nurse and Doctor dashboards.
 
-   The patient queue, vitals, consultations and activity come from the backend
-   (SQL Server) through useClinicQueue(), so every role sees the same data.
-   Only the staff list and clinic hours shown on the admin page are still kept
-   in this browser (localStorage). */
+   The patient queue, vitals, consultations, staff, hours and medicines come
+   from the backend (SQL Server), so every role sees the same data on any
+   computer. Nothing clinical is kept in the browser. */
 
 export const PATIENT_TYPES = ["Student", "Teacher", "Worker", "Other"];
 
@@ -140,49 +139,12 @@ export function checkVitals(vitals) {
   return "";
 }
 
-/* ---------- Data saved in this browser (staff list and clinic hours only) ---------- */
-
-const STORE_KEY = "smartclinic.local.v1";
-const EMPTY_DATA = { seq: 0, staff: [], schedule: INITIAL_SCHEDULE };
-
-function loadData() {
-  try {
-    const saved = localStorage.getItem(STORE_KEY);
-    return saved ? { ...EMPTY_DATA, ...JSON.parse(saved) } : EMPTY_DATA;
-  } catch {
-    return EMPTY_DATA;
-  }
-}
-
-function useClinicData() {
-  const [data, setData] = useState(loadData);
-
-  // Another browser tab changed the saved staff list or hours.
-  useEffect(() => {
-    const onStorage = (event) => event.key === STORE_KEY && setData(loadData());
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
-
-  const update = useCallback((change) => {
-    setData((previous) => {
-      const next = { ...previous, ...(typeof change === "function" ? change(previous) : change) };
-      try {
-        localStorage.setItem(STORE_KEY, JSON.stringify(next));
-      } catch {
-        // Private windows can refuse storage. The page still works until refresh.
-      }
-      return next;
-    });
-  }, []);
-
-  return [data, update];
-}
+/* ---------- Shared data (everything comes from the backend) ---------- */
 
 // Everything a dashboard needs: shared data, hours, notices and common actions.
 export function useStaffTools(token) {
-  const [local, update] = useClinicData();
   const queue = useClinicQueue(token);
+  const [schedule, saveSchedule] = useClinicHours(token, INITIAL_SCHEDULE);
   const [toast, setToast] = useState(null);
   const [now, setNow] = useState(() => new Date());
   const toastKey = useRef(0);
@@ -215,14 +177,8 @@ export function useStaffTools(token) {
     }
   };
 
-  // Clears only what this browser keeps: the staff list and clinic hours.
-  const reset = () => {
-    update({ ...EMPTY_DATA, schedule: INITIAL_SCHEDULE });
-    setToast(null);
-  };
-
   const time = clinicTime(now);
-  const todaySessions = local.schedule.filter((session) => session.days.includes(time.day));
+  const todaySessions = schedule.filter((session) => session.days.includes(time.day));
   const openSession = todaySessions.find((s) => time.minutes >= toMinutes(s.open) && time.minutes < toMinutes(s.close));
   const nextSession = todaySessions.find((s) => toMinutes(s.open) > time.minutes);
   const hours = {
@@ -236,8 +192,8 @@ export function useStaffTools(token) {
     clockText: now.toLocaleTimeString("en-US", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" }),
   };
 
-  const data = { ...local, patients: queue.patients, documents: queue.documents, activity: queue.activity };
-  return { data, update, notify, moveTo, reset, toast, hours, queue };
+  const data = { patients: queue.patients, documents: queue.documents, activity: queue.activity, staff: queue.staff, schedule };
+  return { data, notify, moveTo, saveSchedule, toast, hours, queue };
 }
 
 // State for the pop-up window used by every dashboard.
@@ -297,7 +253,7 @@ export function SearchBox({ label, query, onQuery }) {
 }
 
 // Page frame: header with the role's own tabs, content, pop-up window and notices.
-export function StaffShell({ user, roleLabel, tabs, view, onView, onLogout, modal, modalLabel, onCloseModal, toast, onReset, notice, children }) {
+export function StaffShell({ user, roleLabel, tabs, view, onView, onLogout, modal, modalLabel, onCloseModal, toast, notice, children }) {
   const rawName = user?.name || "";
   const isNumber = /^[\d\s-]*$/.test(rawName); // an ID number is not a name
   const displayName = isNumber || !rawName ? roleLabel : rawName;
@@ -342,12 +298,6 @@ export function StaffShell({ user, roleLabel, tabs, view, onView, onLogout, moda
         {children}
         <p className="ad-note">
           Clinic data is saved in SQL Server and shared by all staff.
-          {onReset && (
-            <> <button type="button" className="ad-link"
-              onClick={() => window.confirm("Clear the staff list and clinic hours saved in this browser? Patient records are not affected.") && onReset()}>
-              Reset demo data
-            </button></>
-          )}
         </p>
       </main>
 
@@ -941,10 +891,12 @@ body { margin: 0; }
 @keyframes ad-float { 50% { transform:translateY(-6px); } }
 @keyframes ad-shake { 25% { transform:translateX(-6px); } 75% { transform:translateX(6px); } }
 
-@media (max-width:1000px) {
+@media (max-width:1200px) {
   .ad-nav-row { flex-wrap:wrap; padding:10px 0; }
   .ad-tabs { order:3; width:100%; grid-template-columns:repeat(var(--n, 3), 1fr); }
   .ad-tabs i { width:calc((100% - 8px) / var(--n, 3)); }
+}
+@media (max-width:1000px) {
   .ad-flow, .ad-flow.plain { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; }
   .ad-stage::after { display:none; }
   .ad-grid { grid-template-columns:minmax(0, 1fr); }

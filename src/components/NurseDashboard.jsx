@@ -4,6 +4,8 @@ import {
   RecordsView, StaffShell, StatCards, SuccessBody, VitalsFields, VitalsList, checkVitals, latestOf,
   readVitals, useModal, useStaffTools, vitalFlags,
 } from "./StaffShared";
+import { sendJson, useApi } from "./clinicApi";
+import { DispenseView } from "./InventoryViews";
 
 /* Nurse: initial checkups. Receives patients from the secretary, records vital
    signs, and sends them on to the doctor. No admin settings or staff tools. */
@@ -12,6 +14,7 @@ const TABS = [
   { key: "dashboard", label: "Overview", icon: "home" },
   { key: "queue", label: "Queue", icon: "queue" },
   { key: "documents", label: "Checkups", icon: "heart" },
+  { key: "dispense", label: "Dispense", icon: "pill" },
 ];
 const STAGE_KEYS = ["Check-In", "With Nurse", "With Doctor"];
 const CHECKUP = "Initial checkup";
@@ -21,6 +24,8 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
   const { modal, success, formError, setSuccess, setFormError, open, close } = useModal();
   const [view, setView] = useState("dashboard");
   const [filter, setFilter] = useState("All");
+  const rx = useApi(accessToken, "prescriptions/today", { every: 8000 });
+  const [givingId, setGivingId] = useState(null);
 
   const { patients, documents } = data;
   const mine = patients.filter((p) => p.assigned === "With Nurse");
@@ -40,6 +45,19 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
     return checkupOf(patient)
       ? { label: "Send to doctor", onClick: () => moveTo(patient, "With Doctor") }
       : { label: "Record vitals", onClick: () => open("checkup", patient) };
+  };
+
+  const give = async (prescription) => {
+    setGivingId(prescription.id);
+    try {
+      const result = await sendJson(accessToken, `prescriptions/${prescription.id}/dispense`, "POST", {});
+      notify(result.message);
+    } catch (error) {
+      notify(error.message);
+    } finally {
+      setGivingId(null);
+      rx.reload();
+    }
   };
 
   const saveCheckup = async (event) => {
@@ -179,6 +197,10 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
         <QueueView kicker="Patients" title="Patient queue" patients={patients} filter={filter} onFilter={setFilter}
           stageKeys={STAGE_KEYS} onOpen={(patient) => open("patientInfo", patient)} actionFor={actionFor} flagsFor={flagsFor}
           emptyText="The queue is empty. The secretary registers patients." />
+      )}
+
+      {view === "dispense" && (
+        <DispenseView prescriptions={rx.data?.prescriptions || []} error={rx.error} onGive={give} busyId={givingId} />
       )}
 
       {view === "documents" && (

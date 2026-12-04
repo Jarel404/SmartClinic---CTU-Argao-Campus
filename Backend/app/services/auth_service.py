@@ -12,13 +12,14 @@ import re
 import secrets
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 import bcrypt
 import httpx
 from fastapi import HTTPException
 
 from app.core.config import DEMO_OTP, MAIL_FROM, RESEND_API_KEY
-from app.repositories import account_repository
+from app.repositories import account_repository, session_repository
 
 logger = logging.getLogger(__name__)
 
@@ -26,9 +27,10 @@ MINUTE = 60
 RESET_WINDOW = 10 * MINUTE
 SESSION_TTL_SECONDS = 8 * 60 * MINUTE
 
-# Temporary in-memory data (cleared when the backend restarts).
-_sessions: dict[str, dict] = {}
-_resets_by_id: dict[str, dict] = {}
+MAX_CODE_ATTEMPTS = 5
+
+# Sessions and reset codes are saved in SQL Server (dbo.user_sessions and
+# dbo.password_resets), so they survive a backend restart.
 
 
 @dataclass(frozen=True)
@@ -49,6 +51,11 @@ def _id_key(value: str) -> str:
 
 def _clean_email(value: str) -> str:
     return value.strip().lower()
+
+
+def _utc(timestamp: float) -> datetime:
+    """The database stores UTC times without a time zone."""
+    return datetime.fromtimestamp(timestamp, timezone.utc).replace(tzinfo=None)
 
 
 def _sha256(value: str) -> str:
@@ -108,22 +115,24 @@ def authenticate_user(
     if not password_ok:
         raise HTTPException(status_code=401, detail="ID number or password is incorrect.")
 
+    if user.get("is_active", True) is False:
+        raise HTTPException(
+            status_code=403,
+            detail="This account has been deactivated. Contact the clinic administrator.",
+        )
+
     if user.get("role") != requested_role:
         raise HTTPException(status_code=403, detail="This account does not have that role.")
 
     profile = _public_profile(user)
     access_token = secrets.token_urlsafe(32)
     now = time.time()
-
-    # Remove expired sessions so the dictionary does not grow forever.
-    for token_hash, session in list(_sessions.items()):
-        if now >= session["expires_at"]:
-            del _sessions[token_hash]
-
-    _sessions[_sha256(access_token)] = {
-        "user": profile,
-        "expires_at": now + SESSION_TTL_SECONDS,
-    }
+    session_repository.create_session(
+        _sha256(access_token),
+        user["id_number"],
+        _utc(now + SESSION_TTL_SECONDS),
+        _utc(now),
+    )
     return {
         "accessToken": access_token,
         "tokenType": "bearer",
@@ -134,19 +143,18 @@ def authenticate_user(
 
 def resolve_session(access_token: str) -> AuthenticatedSession:
     token_hash = _sha256(access_token)
-    session = _sessions.get(token_hash)
-    if not session or time.time() >= session["expires_at"]:
-        _sessions.pop(token_hash, None)
+    user = session_repository.get_session_user(token_hash, _utc(time.time()))
+    if not user:
         raise HTTPException(
             status_code=401,
             detail="Your session is invalid or has expired. Please log in again.",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    return AuthenticatedSession(token_hash=token_hash, user=session["user"])
+    return AuthenticatedSession(token_hash=token_hash, user=_public_profile(user))
 
 
 def revoke_session(session: AuthenticatedSession) -> None:
-    _sessions.pop(session.token_hash, None)
+    session_repository.delete_session(session.token_hash)
 
 
 # ---------------------------------------------------------------------------
@@ -182,7 +190,6 @@ async def _send_reset_email(to_email: str, otp: str) -> None:
 
 
 async def request_password_reset(id_number: str) -> dict[str, str]:
-    key = _id_key(id_number)
     user = account_repository.get_account_by_id(id_number)
     otp = DEMO_OTP or str(secrets.randbelow(900_000) + 100_000)
 
@@ -192,13 +199,12 @@ async def request_password_reset(id_number: str) -> dict[str, str]:
             return {"message": message, "demoOtp": otp}
         return {"message": message}
 
+    now = time.time()
+    session_repository.save_reset_code(
+        user["id_number"], _sha256(otp), _utc(now + RESET_WINDOW), _utc(now)
+    )
+
     # Demo mode: no email service is configured, so return the code to the page.
-    _resets_by_id[key] = {
-        "otp_hash": _sha256(otp),
-        "reset_token_hash": None,
-        "expires_at": time.time() + RESET_WINDOW,
-    }
-    
     is_patient = user["role"] == "user"
     if DEMO_OTP or (not RESEND_API_KEY and is_patient):
         return {"message": message, "demoOtp": otp}
@@ -210,24 +216,30 @@ async def request_password_reset(id_number: str) -> dict[str, str]:
 
 
 def verify_password_reset(id_number: str, otp_value: str) -> dict[str, str]:
-    reset = _resets_by_id.get(_id_key(id_number))
-    if not reset or time.time() > reset["expires_at"]:
+    now = _utc(time.time())
+    reset = session_repository.get_reset(id_number)
+    if not reset or now > reset["expires_at"]:
         raise HTTPException(status_code=400, detail="Code expired. Request a new one.")
 
-    if not hmac.compare_digest(
-        _sha256(otp_value.strip()), str(reset["otp_hash"])
-    ):
+    if reset["attempts"] >= MAX_CODE_ATTEMPTS:
+        session_repository.delete_reset(id_number)
+        raise HTTPException(
+            status_code=400, detail="Too many incorrect codes. Request a new one."
+        )
+
+    if not hmac.compare_digest(_sha256(otp_value.strip()), reset["otp_hash"]):
+        session_repository.add_failed_attempt(id_number)
         raise HTTPException(status_code=400, detail="Incorrect or expired code.")
 
     reset_token = secrets.token_hex(32)
-    reset["reset_token_hash"] = _sha256(reset_token)
-    reset["expires_at"] = time.time() + RESET_WINDOW
+    session_repository.mark_verified(
+        id_number, _sha256(reset_token), _utc(time.time() + RESET_WINDOW)
+    )
     return {"resetToken": reset_token}
 
 
 def reset_password(id_number: str, reset_token: str, password: str) -> dict[str, str]:
-    key = _id_key(id_number)
-    reset = _resets_by_id.get(key)
+    reset = session_repository.get_reset(id_number)
     user = account_repository.get_account_by_id(id_number)
     saved_hash = str(reset.get("reset_token_hash") or "") if reset else ""
 
@@ -235,7 +247,7 @@ def reset_password(id_number: str, reset_token: str, password: str) -> dict[str,
         reset
         and user
         and saved_hash
-        and time.time() <= reset["expires_at"]
+        and _utc(time.time()) <= reset["expires_at"]
         and hmac.compare_digest(_sha256(reset_token), saved_hash)
     )
     if not token_ok:
@@ -244,5 +256,7 @@ def reset_password(id_number: str, reset_token: str, password: str) -> dict[str,
         )
 
     account_repository.update_password_hash(user["id_number"], _hash_password(password))
-    reset["reset_token_hash"] = None
+    session_repository.delete_reset(user["id_number"])
+    # A new password signs the account out of every other device.
+    session_repository.delete_sessions_for_id_number(user["id_number"])
     return {"message": "Password updated."}

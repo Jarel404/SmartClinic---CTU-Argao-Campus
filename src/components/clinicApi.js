@@ -10,14 +10,15 @@ import { staffRequest } from "./bookingsApi";
 const REFRESH_MS = 5000;
 
 export function useClinicQueue(token) {
-  const [state, setState] = useState({ patients: [], documents: [], activity: [], loading: true, error: "" });
+  const [state, setState] = useState({ patients: [], documents: [], activity: [], staff: [], loading: true, error: "" });
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
     let active = true;
     staffRequest(token, "clinic/queue")
       .then((data) => active && setState({
-        patients: data.patients, documents: data.documents, activity: data.activity, loading: false, error: "",
+        patients: data.patients, documents: data.documents, activity: data.activity, staff: data.staff || [],
+        loading: false, error: "",
       }))
       .catch((error) => active && setState((prev) => ({ ...prev, loading: false, error: error.message })));
     return () => { active = false; };
@@ -64,4 +65,62 @@ export function useMyVisits(token) {
   }, [token]);
 
   return state;
+}
+
+/* ---------- Generic helpers for the admin, doctor and nurse screens ---------- */
+
+// Loads `path` now and every `every` ms. Returns the data, an error text and reload().
+export function useApi(token, path, { every = 0, enabled = true } = {}) {
+  const [state, setState] = useState({ data: null, loading: enabled, error: "" });
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    if (!enabled || !token) return undefined;
+    let active = true;
+    staffRequest(token, path)
+      .then((data) => active && setState({ data, loading: false, error: "" }))
+      .catch((error) => active && setState((prev) => ({ ...prev, loading: false, error: error.message })));
+    return () => { active = false; };
+  }, [token, path, enabled, tick]);
+
+  useEffect(() => {
+    if (!every || !enabled) return undefined;
+    const timer = setInterval(() => setTick((n) => n + 1), every);
+    return () => clearInterval(timer);
+  }, [every, enabled]);
+
+  const reload = useCallback(() => setTick((n) => n + 1), []);
+  return { ...state, reload };
+}
+
+// Sends a change, then refreshes the lists that depend on it.
+export const sendJson = (token, path, method, body) =>
+  staffRequest(token, path, { method, body: JSON.stringify(body ?? {}) });
+
+// Clinic hours (public to read, admin or secretary to change).
+export function useClinicHours(token, fallback) {
+  const [sessions, setSessions] = useState(fallback);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/hours")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => active && data?.sessions && setSessions(data.sessions))
+      .catch(() => {});
+    return () => { active = false; };
+  }, [tick]);
+
+  const save = useCallback(async (next) => {
+    const data = await sendJson(token, "hours", "PUT", { sessions: next });
+    setSessions(data.sessions);
+    return data;
+  }, [token]);
+
+  useEffect(() => {
+    const timer = setInterval(() => setTick((n) => n + 1), 60000);
+    return () => clearInterval(timer);
+  }, []);
+
+  return [sessions, save];
 }

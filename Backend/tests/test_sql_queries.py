@@ -1,0 +1,38 @@
+"""The queue, vitals and consultation SQL, run for real (on SQLite) through the API."""
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+from tests.test_clinic import add_patient, login
+
+
+def test_whole_visit_runs_on_real_sql(sql_db):
+    client = TestClient(app)
+    secretary, nurse, doctor = login(client, "secretary"), login(client, "nurse"), login(client, "doctor")
+
+    visit_id = add_patient(client, secretary)
+    client.post(f"/api/clinic/visits/{visit_id}/stage", json={"stage": "With Nurse"}, headers=secretary)
+    vitals = client.post(
+        f"/api/clinic/visits/{visit_id}/vitals",
+        json={"bloodPressure": "120/80", "temperature": "36.6", "pulseRate": "72"},
+        headers=nurse,
+    )
+    assert vitals.status_code == 201, vitals.text
+    client.post(f"/api/clinic/visits/{visit_id}/stage", json={"stage": "With Doctor"}, headers=nurse)
+    consult = client.post(
+        f"/api/clinic/visits/{visit_id}/consultation",
+        json={"diagnosis": "Tension headache", "medications": ["Paracetamol 500 mg"]},
+        headers=doctor,
+    )
+    assert consult.status_code == 201, consult.text
+    done = client.post(f"/api/clinic/visits/{visit_id}/stage", json={"stage": "Done"}, headers=doctor)
+    assert done.status_code == 200, done.text
+
+    queue = client.get("/api/clinic/queue", headers=nurse).json()
+    assert queue["patients"][0]["assigned"] == "Done"
+    assert {d["type"] for d in queue["documents"]} == {"Initial checkup", "Consultation"}
+
+    patient = login(client, "user")
+    mine = client.get("/api/me/visits", headers=patient).json()["visits"]
+    assert mine[0]["diagnosis"] == "Tension headache"
+    assert mine[0]["vitals"]["bloodPressure"] == "120/80"

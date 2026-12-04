@@ -126,10 +126,10 @@ def link_account(id_number: str) -> None:
     with closing(get_connection()) as connection:
         with connection:
             connection.cursor().execute(
-                "UPDATE p SET p.account_id = a.account_id "
-                "FROM dbo.patients p JOIN dbo.accounts a ON a.id_number = p.id_number "
-                "WHERE a.id_number = ? AND p.account_id IS NULL",
-                id_number,
+                "UPDATE dbo.patients "
+                "SET account_id = (SELECT account_id FROM dbo.accounts WHERE id_number = ?) "
+                "WHERE id_number = ? AND account_id IS NULL",
+                id_number, id_number,
             )
 
 
@@ -305,7 +305,8 @@ def has_vitals(visit_id: int) -> bool:
     return bool(list_vitals([visit_id]))
 
 
-def add_consultation(visit_id: int, doctor: str, fields: dict, medications: list[str]) -> None:
+def add_consultation(visit_id: int, doctor: str, fields: dict, medications: list[dict]) -> None:
+    """`medications`: dicts with instructions, and optionally medicine_id and quantity."""
     try:
         with closing(get_connection()) as connection:
             with connection:
@@ -322,10 +323,11 @@ def add_consultation(visit_id: int, doctor: str, fields: dict, medications: list
                     fields["notes"] or None,
                 )
                 consultation_id = cursor.fetchone()[0]
-                for line in medications:
+                for item in medications:
                     cursor.execute(
-                        "INSERT INTO dbo.prescriptions (consultation_id, instructions) VALUES (?, ?)",
-                        consultation_id, line,
+                        "INSERT INTO dbo.prescriptions (consultation_id, medicine_id, instructions, quantity) "
+                        "VALUES (?, ?, ?, ?)",
+                        consultation_id, item.get("medicine_id"), item["instructions"], item.get("quantity"),
                     )
     except pyodbc.IntegrityError as error:  # the unique rule allows one consultation per visit
         raise HTTPException(

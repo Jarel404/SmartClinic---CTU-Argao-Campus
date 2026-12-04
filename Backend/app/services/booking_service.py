@@ -8,18 +8,11 @@ from fastapi import HTTPException
 
 from app.models.bookings import BookingCreate, BookingService, BookingUpdate
 from app.repositories import booking_repository
+from app.services import hours_service
 
 SLOT_MINUTES = 30
 DAYS_AHEAD = 60
 CLOSED_DATES: set[str] = set()
-SCHEDULE = {
-    1: (("08:00", "17:00"), ("18:00", "21:00")),
-    2: (("08:00", "17:00"), ("18:00", "21:00")),
-    3: (("08:00", "17:00"), ("18:00", "21:00")),
-    4: (("08:00", "17:00"), ("18:00", "21:00")),
-    5: (("08:00", "17:00"), ("18:00", "21:00")),
-    6: (("08:00", "12:00"), ("13:00", "17:00")),
-}
 SERVICES = {
     BookingService.consultation: "Consultation and Treatment",
     BookingService.referral: "Referral",
@@ -59,20 +52,27 @@ def _time_label(value: str) -> str:
     return f"{hour}:{minutes % 60:02d} {'AM' if minutes < 720 else 'PM'}"
 
 
-_all_ranges = [time_range for ranges in SCHEDULE.values() for time_range in ranges]
-_first = min(_to_minutes(start) for start, _ in _all_ranges)
-_last = max(_to_minutes(end) for _, end in _all_ranges)
-_slot_grid = [
-    _to_time(minutes)
-    for minutes in range(_first, _last - SLOT_MINUTES + 1, SLOT_MINUTES)
-]
+def _slot_grid(schedule: dict) -> list[str]:
+    """Every slot start time that fits inside some opening range (30 minute steps)."""
+    starts: set[int] = set()
+    for ranges in schedule.values():
+        for range_start, range_end in ranges:
+            minutes = _to_minutes(range_start)
+            while minutes + SLOT_MINUTES <= _to_minutes(range_end):
+                starts.add(minutes)
+                minutes += SLOT_MINUTES
+    return [_to_time(minutes) for minutes in sorted(starts)]
 
 
-def _day_info(value: str, bookings: list[dict] | None = None) -> dict:
+def _day_info(
+    value: str, bookings: list[dict] | None = None, schedule: dict | None = None
+) -> dict:
+    # The opening hours are read from the database (dbo.clinic_hours).
+    schedule = hours_service.weekly_ranges() if schedule is None else schedule
     selected_date = _parse_date(value)
     now = _manila_now()
     weekday = (selected_date.weekday() + 1) % 7
-    ranges = SCHEDULE.get(weekday, ())
+    ranges = schedule.get(weekday, ())
     hours = " and ".join(
         f"{_time_label(start)} to {_time_label(end)}" for start, end in ranges
     )
@@ -100,7 +100,7 @@ def _day_info(value: str, bookings: list[dict] | None = None) -> dict:
         booking["time"] for booking in current_bookings if booking.get("date") == value
     }
     slots = []
-    for time in _slot_grid:
+    for time in _slot_grid(schedule):
         start = _to_minutes(time)
         in_hours = any(
             start >= _to_minutes(range_start)
@@ -155,9 +155,10 @@ def get_calendar(month: str) -> dict:
         date(year, month_number, 1).isoformat(),
         date(year, month_number, last_day_number).isoformat(),
     )
+    schedule = hours_service.weekly_ranges()
     for day_number in range(1, last_day_number + 1):
         day = date(year, month_number, day_number).isoformat()
-        info = _day_info(day, bookings)
+        info = _day_info(day, bookings, schedule)
         days[day] = {"state": info["state"], "open": info["open"]}
     return {"today": _manila_now().date().isoformat(), "days": days}
 

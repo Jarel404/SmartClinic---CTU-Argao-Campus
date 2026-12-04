@@ -16,7 +16,7 @@ from app.repositories.account_repository import create_account, get_account_by_i
 DEMO_ACCOUNTS = [
     ("CTU-2026-0001", "Demo Patient", "patient@smartclinic.local", "09123456789", "Patient123!", "user"),
     ("SC-ADMIN-001", "Demo Administrator", "admin@smartclinic.local", "09123456780", "Staff123!", "admin"),
-    ("  ", "Demo Secretary", "secretary@smartclinic.local", "09123456781", "Staff123!", "secretary"),
+    ("SC-SECRETARY-001", "Demo Secretary", "secretary@smartclinic.local", "09123456781", "Staff123!", "secretary"),
     ("SC-NURSE-001", "Demo Nurse", "nurse@smartclinic.local", "09123456782", "Staff123!", "nurse"),
     ("SC-DOCTOR-001", "Demo Doctor", "doctor@smartclinic.local", "09123456783", "Staff123!", "doctor"),
 ]

@@ -27,7 +27,7 @@ python -m app
 | Nurse | `SC-NURSE-001` | `Staff123!` |
 | Doctor | `SC-DOCTOR-001` | `Staff123!` |
 
-Use the corresponding staff role on the login screen for staff accounts. Login sessions and password-reset codes are still kept in memory, so they are cleared when the backend restarts. Accounts are not.
+Use the corresponding staff role on the login screen for staff accounts. Login sessions and password-reset codes are saved in SQL Server as hashes (tables `user_sessions` and `password_resets`), so a backend restart does not log anyone out. **If you update from an older copy, run `database/schema.sql` in SSMS again** (it is safe to re-run) so these two tables exist.
 
 ## Password reset
 
@@ -71,7 +71,27 @@ Everything here needs a staff login. The queue, vitals and consultations are sto
 
 Checking in a booking also marks the booking `checked_in`, so it can no longer be rescheduled or cancelled.
 
-Still saved in the browser only: the staff list and clinic hours on the admin page.
+## Admin, hours and medicine API
+
+| Method | Route | Who | Purpose |
+| --- | --- | --- | --- |
+| GET / POST | `/api/admin/staff` | admin | List staff accounts / create a real login (role, ID number, email, temporary password) |
+| PATCH | `/api/admin/staff/{id}/duty` | admin | Available / With patient / Off duty (saved in `accounts.duty_status`) |
+| PATCH | `/api/admin/staff/{id}/active` | admin | Deactivate (refused at login, sessions ended) or reactivate |
+| GET | `/api/hours` | anyone | Clinic hours from `clinic_hours` (the booking page follows them) |
+| PUT | `/api/hours` | admin, secretary | Save the clinic hours |
+| GET / POST | `/api/medicines` | admin, doctor, nurse (read) / admin (add) | Stock list |
+| PATCH | `/api/medicines/{id}` | admin | Edit, or take a medicine off the list |
+| POST | `/api/medicines/{id}/restock` | admin | Add stock (writes `stock_movements`) |
+| GET | `/api/medicines/movements` | admin | Recent stock changes |
+| GET | `/api/prescriptions/today` | nurse | Today's prescriptions to give |
+| POST | `/api/prescriptions/{id}/dispense` | nurse | Give it: marks it dispensed, lowers stock, writes a movement |
+
+Nothing clinical is kept in the browser any more.
+
+## Running the tests
+
+`python -m pytest` from the `Backend` folder. The tests that use the `sql_db` fixture run the real repository SQL on an in-memory SQLite copy of `database/schema.sql`; they need `sqlglot` (in `requirements-dev.txt`) and are skipped without it.
 
 ## Before a demo
 

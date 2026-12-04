@@ -4,6 +4,8 @@ import {
   RecordsView, StaffShell, StatCards, SuccessBody, VitalsList, latestOf, useModal, useStaffTools,
   vitalFlags,
 } from "./StaffShared";
+import { useApi } from "./clinicApi";
+import { MedicinePicker } from "./InventoryViews";
 
 /* Doctor: consultations. Sees patients sent by the nurse, reads the checkup,
    writes the consultation and completes the visit. No staff or admin tools. */
@@ -22,6 +24,8 @@ export default function DoctorDashboard({ currentUser, onLogout, accessToken }) 
   const { modal, success, formError, setSuccess, setFormError, open, close } = useModal();
   const [view, setView] = useState("dashboard");
   const [filter, setFilter] = useState("All");
+  const [rows, setRows] = useState([]); // medicines picked from the stock list
+  const stock = useApi(accessToken, "medicines", { every: 20000 });
 
   const { patients, documents } = data;
   const waiting = patients.filter((p) => p.assigned === "With Doctor");
@@ -45,6 +49,11 @@ export default function DoctorDashboard({ currentUser, onLogout, accessToken }) 
       : { label: "Open chart", onClick: () => open("patientInfo", patient) };
   };
 
+  const openConsult = (patient) => {
+    setRows([]);
+    open("consult", patient);
+  };
+
   const saveConsultation = async (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -52,10 +61,16 @@ export default function DoctorDashboard({ currentUser, onLogout, accessToken }) 
     const diagnosis = form.get("diagnosis").trim();
     if (!diagnosis) return setFormError("Enter the diagnosis or assessment.");
 
+    const picked = rows.filter((row) => row.medicineId);
+    if (picked.some((row) => !(Number(row.quantity) >= 1))) return setFormError("Enter a quantity for each medicine you chose.");
+
     try {
       await queue.actions.saveConsultation(patient.visitId, {
         diagnosis,
-        medications: form.get("medications").split("\n").map((m) => m.trim()).filter(Boolean),
+        medications: [
+          ...picked.map((row) => ({ medicineId: Number(row.medicineId), quantity: Number(row.quantity), instructions: row.directions.trim() })),
+          ...form.get("medications").split("\n").map((m) => m.trim()).filter(Boolean),
+        ],
         followUp: form.get("followUp").trim(), selfCare: form.get("selfCare").trim(),
         warningSigns: form.get("warningSigns").trim(), notes: form.get("notes").trim(),
       });
@@ -76,7 +91,9 @@ export default function DoctorDashboard({ currentUser, onLogout, accessToken }) 
           <p className="ad-kicker">Consultation</p><h2>Write consultation for {modal.data.name}</h2>
           <form className="ad-form" onSubmit={saveConsultation} noValidate>
             <label className="wide">Diagnosis or assessment<input name="diagnosis" placeholder="Enter diagnosis" autoFocus /></label>
-            <label className="wide">Medicines (one per line)<textarea name="medications" placeholder={"Paracetamol 500 mg, every 6 hours\nOral rehydration salts"} /></label>
+            <div className="wide"><span style={{ fontSize: ".82rem", fontWeight: 600 }}>Medicines from the stock list</span>
+              <MedicinePicker medicines={stock.data?.medicines || []} rows={rows} onRows={setRows} /></div>
+            <label className="wide">Other advice or medicines not in stock (one per line)<textarea name="medications" placeholder={"Oral rehydration salts, as needed"} /></label>
             <label className="wide">Follow-up plan<input name="followUp" placeholder="For example, return in 3 days if not better" /></label>
             <label className="wide">Self-care instructions<input name="selfCare" placeholder="Rest, fluids, diet" /></label>
             <label className="wide">Warning signs<input name="warningSigns" placeholder="When the patient should come back right away" /></label>
@@ -109,7 +126,7 @@ export default function DoctorDashboard({ currentUser, onLogout, accessToken }) 
             <button type="button" className="ad-link" onClick={() => open("documentView", consult)}>View this patient's consultation →</button>
           )}
           <div className="ad-form-actions">
-            <button type="button" disabled={!mineNow} onClick={() => open("consult", patient)}>
+            <button type="button" disabled={!mineNow} onClick={() => openConsult(patient)}>
               {consult ? "Write another note" : "Write consultation"}
             </button>
             <button type="button" className="save" disabled={!mineNow || !consult} title={consult ? "" : "Write the consultation first"}

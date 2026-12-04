@@ -1,4 +1,4 @@
-from typing import Literal, Optional
+from typing import Literal, Optional, Union
 
 from pydantic import BaseModel, Field
 
@@ -46,9 +46,17 @@ class VitalsIn(BaseModel):
     notes: Optional[str] = Field(default="", max_length=500)
 
 
+class MedicationIn(BaseModel):
+    """One prescribed medicine: picked from the stock list, or written by hand."""
+
+    medicineId: Optional[int] = Field(default=None, ge=1)
+    instructions: str = Field(default="", max_length=200)  # directions, e.g. "1 tablet every 6 hours"
+    quantity: Optional[int] = Field(default=None, ge=1, le=1000)
+
+
 class ConsultationIn(BaseModel):
     diagnosis: str = Field(..., min_length=1, max_length=500)
-    medications: list[str] = Field(default_factory=list, max_length=20)
+    medications: list[Union[MedicationIn, str]] = Field(default_factory=list, max_length=20)
     followUp: Optional[str] = Field(default="", max_length=300)
     selfCare: Optional[str] = Field(default="", max_length=500)
     warningSigns: Optional[str] = Field(default="", max_length=500)

@@ -12,13 +12,13 @@ from decimal import Decimal, InvalidOperation
 
 from fastapi import HTTPException
 
+from app.repositories import account_repository, medicine_repository
 from app.repositories import clinic_repository as repo
 from app.repositories.booking_repository import SERVICE_NAMES
 
 MANILA = timezone(timedelta(hours=8))
 CHECKUP = "Initial checkup"
 CONSULT = "Consultation"
-CLINICAL_ROLES = {"admin", "nurse", "doctor"}  # the secretary cannot read clinical notes
 NEXT_STEP = {
     "secretary": ("Check-In", "With Nurse"),
     "nurse": ("With Nurse", "With Doctor"),
@@ -155,6 +155,14 @@ def _documents(visits: list[dict]) -> list[dict]:
     return [document for _, document in documents]
 
 
+CLINICAL_FIELDS = ("reason", "vitals", "notes", "diagnosis", "medications", "followUp", "selfCare", "warningSigns")
+
+
+def _without_clinical_details(documents: list[dict]) -> list[dict]:
+    """The admin sees that a record exists (who, what, when) but never its contents."""
+    return [{k: v for k, v in doc.items() if k not in CLINICAL_FIELDS} for doc in documents]
+
+
 def get_queue(user: dict) -> dict:
     """Today's patients, their records, and the recent activity."""
     today = _today()
@@ -162,7 +170,20 @@ def get_queue(user: dict) -> dict:
     return {
         "today": today,
         "patients": [_queue_entry(visit) for visit in visits],
-        "documents": _documents(visits) if user["role"] in CLINICAL_ROLES else [],
+        "documents": (
+            _documents(visits) if user["role"] in ("nurse", "doctor")
+            else _without_clinical_details(_documents(visits)) if user["role"] == "admin"
+            else []
+        ),
+        "staff": [
+            {
+                "key": member["account_id"], "name": member["full_name"],
+                "role": member["role"].capitalize(),
+                "status": account_repository.DUTY_STATUSES.index(member["duty_status"])
+                if member["duty_status"] in account_repository.DUTY_STATUSES else 0,
+            }
+            for member in account_repository.list_staff() if member["is_active"]
+        ],
         "activity": [
             {"key": item["log_id"], "text": item["text"], "by": _role_label(item["role"]),
              "stamp": _stamp(item["created_at"])[1]}
@@ -296,6 +317,38 @@ def record_vitals(user: dict, visit_id: int, request) -> dict:
     return {"message": f"Checkup recorded for {visit['name']}."}
 
 
+def _prescriptions(items) -> list[dict]:
+    """Turns what the doctor entered into prescription rows.
+
+    A medicine picked from the stock list needs a quantity, so the nurse can
+    dispense it later. Free text (old style) is still accepted.
+    """
+    rows: list[dict] = []
+    for item in items:
+        if isinstance(item, str):
+            text = item.strip()[:200]
+            if text:
+                rows.append({"instructions": text})
+            continue
+        directions = (item.instructions or "").strip()
+        if item.medicineId is None:
+            if directions:
+                rows.append({"instructions": directions[:200]})
+            continue
+        medicine = medicine_repository.get_medicine(item.medicineId)
+        if not medicine or not medicine["is_active"]:
+            raise HTTPException(status_code=400, detail="Choose a medicine from the stock list.")
+        if not item.quantity:
+            raise HTTPException(
+                status_code=400, detail=f"Enter how many {medicine['unit']}s of {medicine['name']} to give."
+            )
+        text = f"{medicine['name']}: {directions}" if directions else medicine["name"]
+        rows.append({
+            "instructions": text[:200], "medicine_id": medicine["medicine_id"], "quantity": item.quantity,
+        })
+    return rows
+
+
 def save_consultation(user: dict, visit_id: int, request) -> dict:
     visit = _visit_or_404(visit_id)
     if visit["stage"] != "With Doctor":
@@ -303,7 +356,7 @@ def save_consultation(user: dict, visit_id: int, request) -> dict:
     diagnosis = request.diagnosis.strip()
     if not diagnosis:
         raise HTTPException(status_code=400, detail="Enter the diagnosis or assessment.")
-    medications = [line.strip()[:200] for line in request.medications if line.strip()]
+    medications = _prescriptions(request.medications)
     fields = {
         "diagnosis": diagnosis,
         "followUp": (request.followUp or "").strip(),

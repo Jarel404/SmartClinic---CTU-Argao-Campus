@@ -12,6 +12,7 @@
    Part 3  vitals and consultations -> nurse and doctor records
    Part 4  medicines                -> inventory and prescriptions
    Part 5  clinic hours, activity   -> admin and secretary tools
+   Part 6  login sessions, reset codes -> kept in the database (hashes only)
    ============================================================================ */
 
 IF DB_ID(N'SmartClinic') IS NULL
@@ -278,6 +279,39 @@ BEGIN
         created_at  DATETIME2(3)  NOT NULL CONSTRAINT DF_activity_created DEFAULT (SYSUTCDATETIME())
     );
     CREATE INDEX IX_activity_created ON dbo.activity_log (created_at DESC);
+END
+GO
+
+/* ---------------------------------------------------------------------------
+   Part 6: login sessions and password-reset codes
+   Only SHA-256 hashes are stored, never the token or the 6-digit code itself.
+   --------------------------------------------------------------------------- */
+
+IF OBJECT_ID(N'dbo.user_sessions', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.user_sessions (
+        session_id   INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_user_sessions PRIMARY KEY,
+        token_hash   CHAR(64) NOT NULL CONSTRAINT UQ_user_sessions_token UNIQUE,
+        account_id   INT NOT NULL
+            CONSTRAINT FK_user_sessions_account REFERENCES dbo.accounts (account_id) ON DELETE CASCADE,
+        created_at   DATETIME2(3) NOT NULL CONSTRAINT DF_user_sessions_created DEFAULT (SYSUTCDATETIME()),
+        expires_at   DATETIME2(3) NOT NULL
+    );
+    CREATE INDEX IX_user_sessions_account ON dbo.user_sessions (account_id);
+    CREATE INDEX IX_user_sessions_expires ON dbo.user_sessions (expires_at);
+END
+GO
+
+IF OBJECT_ID(N'dbo.password_resets', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.password_resets (
+        account_id        INT NOT NULL CONSTRAINT PK_password_resets PRIMARY KEY
+            CONSTRAINT FK_password_resets_account REFERENCES dbo.accounts (account_id) ON DELETE CASCADE,
+        otp_hash          CHAR(64) NOT NULL,
+        reset_token_hash  CHAR(64) NULL,                   -- set after the code is verified
+        attempts          INT NOT NULL CONSTRAINT DF_password_resets_attempts DEFAULT (0),
+        expires_at        DATETIME2(3) NOT NULL
+    );
 END
 GO
 

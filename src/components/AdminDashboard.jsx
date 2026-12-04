@@ -4,6 +4,8 @@ import {
   RecordsView, StaffShell, StatCards, STAGES, STAFF_STATUS, SuccessBody, CountUp, initials, to12Hour, toMinutes,
   useModal, useStaffTools,
 } from "./StaffShared";
+import { sendJson, useApi } from "./clinicApi";
+import { MedicinesPanel, MedicineModal } from "./InventoryViews";
 
 /* Admin: runs the clinic (staff, hours, an overview of the day).
    The admin watches the queue but cannot move patients or read clinical notes. */
@@ -12,69 +14,109 @@ const TABS = [
   { key: "dashboard", label: "Overview", icon: "home" },
   { key: "queue", label: "Queue", icon: "queue" },
   { key: "staff", label: "Staff", icon: "staff" },
+  { key: "medicines", label: "Medicines", icon: "pill" },
   { key: "documents", label: "Records", icon: "file" },
 ];
 
 export default function AdminDashboard({ currentUser, onLogout, accessToken }) {
-  const { data, update, notify, reset, toast, hours, queue } = useStaffTools(accessToken);
+  const { data, notify, saveSchedule: saveHours, toast, hours, queue } = useStaffTools(accessToken);
+  const team = useApi(accessToken, "admin/staff", { every: 10000 });
+  const medicineList = useApi(accessToken, "medicines", { every: 15000 });
+  const movementList = useApi(accessToken, "medicines/movements", { every: 15000 });
   const { modal, success, formError, setSuccess, setFormError, open, close } = useModal();
   const [view, setView] = useState("dashboard");
   const [filter, setFilter] = useState("All");
 
-  const { patients, documents, staff, schedule } = data;
+  const { patients, documents, schedule } = data;
+  const staff = team.data?.staff || [];
+  const working = staff.filter((m) => m.active);
   const done = patients.filter((p) => p.assigned === "Done").length;
-  const onDuty = staff.filter((m) => m.status !== 2).length;
-  const doctorsOnDuty = staff.filter((m) => m.role === "Doctor" && m.status !== 2).length;
+  const onDuty = working.filter((m) => m.status !== 2).length;
+  const doctorsOnDuty = working.filter((m) => m.role === "doctor" && m.status !== 2).length;
+  const refreshMedicines = () => { medicineList.reload(); movementList.reload(); };
   const goTo = (next, nextFilter = "All") => {
     setView(next);
     setFilter(nextFilter);
     window.scrollTo(0, 0);
   };
 
-  const saveSchedule = (event) => {
+  const saveSchedule = async (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const next = schedule.map((s, i) => ({ ...s, open: form.get(`open${i}`), close: form.get(`close${i}`) }));
     const bad = next.find((s) => !s.open || !s.close || toMinutes(s.close) <= toMinutes(s.open));
     if (bad) return setFormError(`${bad.label}: closing time must be later than opening time.`);
-    update({ schedule: next });
+    try {
+      await saveHours(next);
+    } catch (error) {
+      return setFormError(error.message);
+    }
     setSuccess("Clinic schedule was updated.");
     notify("Clinic schedule was updated");
   };
 
-  const saveStaff = (event) => {
+  const saveStaff = async (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const name = form.get("name").trim();
-    if (!name) return setFormError("Enter the staff member's name.");
-    update((prev) => ({
-      seq: prev.seq + 1,
-      staff: [...prev.staff, { key: prev.seq + 1, name, role: form.get("role"), email: form.get("email").trim(), status: 0 }],
-    }));
-    setSuccess(`${name} was added to the clinic team.`);
-    notify(`${name} was added to the clinic team`);
+    const body = {
+      fullName: form.get("name").trim(), idNumber: form.get("idNumber").trim(), role: form.get("role"),
+      email: form.get("email").trim(), phone: form.get("phone").trim(), password: form.get("password"),
+    };
+    if (!body.fullName) return setFormError("Enter the staff member's name.");
+    if (!body.idNumber) return setFormError("Enter the staff member's ID number.");
+    if (body.password.length < 8) return setFormError("The temporary password needs at least 8 characters.");
+    try {
+      await sendJson(accessToken, "admin/staff", "POST", body);
+    } catch (error) {
+      return setFormError(error.message);
+    }
+    team.reload();
+    setSuccess(`${body.fullName} was added to the clinic team.`);
+    notify(`${body.fullName} was added to the clinic team`);
   };
 
-  const changeStatus = (member) =>
-    update((prev) => ({
-      staff: prev.staff.map((m) => (m.key === member.key ? { ...m, status: (m.status + 1) % STAFF_STATUS.length } : m)),
-    }));
+  const changeStatus = async (member) => {
+    try {
+      await sendJson(accessToken, `admin/staff/${member.accountId}/duty`, "PATCH",
+        { duty: STAFF_STATUS[(member.status + 1) % STAFF_STATUS.length].label });
+      team.reload();
+    } catch (error) {
+      notify(error.message);
+    }
+  };
+
+  const toggleActive = async (member) => {
+    if (member.active && !window.confirm(`Deactivate ${member.name}? They will be signed out and cannot log in until reactivated.`)) return;
+    try {
+      await sendJson(accessToken, `admin/staff/${member.accountId}/active`, "PATCH", { active: !member.active });
+      team.reload();
+      notify(member.active ? `${member.name} was deactivated` : `${member.name} was reactivated`);
+    } catch (error) {
+      notify(error.message);
+    }
+  };
 
   const teamList = (
     <>
+      {team.error && <p className="ad-error" role="alert">{team.error}</p>}
       <ul className="ad-team">
         {staff.map((member) => (
-          <li key={member.key} className="ad-person">
+          <li key={member.accountId} className={member.active ? "ad-person" : "ad-person inactive"}>
             <span className="ad-avatar soft">{initials(member.name)}</span>
-            <div><strong>{member.name}</strong><small>{member.role} · {member.email || "No email"}</small></div>
-            <button type="button" className={`ad-chip ${STAFF_STATUS[member.status].tone}`}
-              onClick={() => changeStatus(member)} title="Change status">
-              {STAFF_STATUS[member.status].label}
+            <div><strong>{member.name}</strong><small>{member.role.charAt(0).toUpperCase() + member.role.slice(1)} · ID {member.idNumber}</small></div>
+            {member.active ? (
+              <button type="button" className={`ad-chip ${STAFF_STATUS[member.status].tone}`}
+                onClick={() => changeStatus(member)} title="Change status">
+                {STAFF_STATUS[member.status].label}
+              </button>
+            ) : <span className="ad-chip off">Deactivated</span>}
+            <button type="button" className="ad-link" onClick={() => toggleActive(member)}>
+              {member.active ? "Deactivate" : "Reactivate"}
             </button>
           </li>
         ))}
       </ul>
-      <p className="ad-muted ad-tip">Tap a status to change it.</p>
+      <p className="ad-muted ad-tip">Tap a status to change it. Deactivated accounts cannot log in.</p>
     </>
   );
 
@@ -83,7 +125,7 @@ export default function AdminDashboard({ currentUser, onLogout, accessToken }) {
     if (success) {
       return (
         <SuccessBody text={success} onDone={close}
-          note={modal.type === "staff" ? "This adds them to the team list only. No login account is created yet." : ""} />
+          note={modal.type === "staff" ? "They can now log in with the ID number and temporary password you set." : ""} />
       );
     }
 
@@ -109,10 +151,13 @@ export default function AdminDashboard({ currentUser, onLogout, accessToken }) {
       return (
         <>
           <p className="ad-kicker">Clinic accounts</p><h2>Create staff account</h2>
-          <form className="ad-form" onSubmit={saveStaff}>
+          <form className="ad-form" onSubmit={saveStaff} noValidate>
             <label className="wide">Full name<input name="name" required placeholder="Enter staff name" autoFocus /></label>
-            <label>Staff role<select name="role"><option>Secretary</option><option>Nurse</option><option>Doctor</option></select></label>
+            <label>Staff role<select name="role"><option value="secretary">Secretary</option><option value="nurse">Nurse</option><option value="doctor">Doctor</option></select></label>
+            <label>ID number (used to log in)<input name="idNumber" required placeholder="For example SC-NURSE-002" /></label>
             <label>Email address<input name="email" type="email" required placeholder="Enter email address" /></label>
+            <label>Contact number (optional)<input name="phone" type="tel" placeholder="Enter contact number" /></label>
+            <label className="wide">Temporary password<input name="password" type="text" required minLength={8} autoComplete="off" placeholder="At least 8 characters" /></label>
             <FormEnd error={formError} onCancel={close} saveLabel="Create" />
           </form>
         </>
@@ -134,11 +179,18 @@ export default function AdminDashboard({ currentUser, onLogout, accessToken }) {
       );
     }
 
+    if (modal.type === "medicine" || modal.type === "restock") {
+      return (
+        <MedicineModal mode={modal.type} medicine={modal.data} token={accessToken} formError={formError}
+          setFormError={setFormError} onSaved={(text) => { refreshMedicines(); setSuccess(text); notify(text); }} onCancel={close} />
+      );
+    }
+
     return <RecordBody doc={modal.data} canRead={false} onClose={close} />;
   };
 
   const modalNames = {
-    schedule: "Manage schedule", staff: "Create staff account", patientInfo: "Patient details", documentView: "Document",
+    schedule: "Manage schedule", staff: "Create staff account", medicine: "Medicine form", restock: "Restock medicine", patientInfo: "Patient details", documentView: "Document",
   };
 
   const actions = [
@@ -150,12 +202,12 @@ export default function AdminDashboard({ currentUser, onLogout, accessToken }) {
 
   return (
     <StaffShell user={currentUser} roleLabel="Admin" tabs={TABS} view={view} onView={goTo} onLogout={onLogout}
-      modal={modalBody()} modalLabel={modal ? modalNames[modal.type] : ""} onCloseModal={close} toast={toast} onReset={reset} notice={queue.error}>
+      modal={modalBody()} modalLabel={modal ? modalNames[modal.type] : ""} onCloseModal={close} toast={toast} notice={queue.error}>
 
       {view === "dashboard" && (
         <div className="ad-view" key="dashboard">
           <Hero hours={hours} name={currentUser?.name && !/^[\d\s-]*$/.test(currentUser.name) ? currentUser.name : "Admin"}
-            text={staff.length ? `${onDuty} of ${staff.length} staff members are on duty.` : "No staff added yet. Create the clinic team to get started."}
+            text={working.length ? `${onDuty} of ${working.length} staff members are on duty.` : "No staff added yet. Create the clinic team to get started."}
             button={{ label: "+ Create staff account", onClick: () => open("staff") }} />
 
           <StatCards flow items={STAGES.map((stage) => ({
@@ -217,6 +269,11 @@ export default function AdminDashboard({ currentUser, onLogout, accessToken }) {
               : "closed"}.
           </p>
         </section>
+      )}
+
+      {view === "medicines" && (
+        <MedicinesPanel medicines={medicineList.data?.medicines || []} movements={movementList.data?.movements || []}
+          error={medicineList.error} onAdd={() => open("medicine")} onEdit={(m) => open("medicine", m)} onRestock={(m) => open("restock", m)} />
       )}
 
       {view === "documents" && (

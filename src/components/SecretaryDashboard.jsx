@@ -10,13 +10,13 @@ import {
    hours, and sends patients to the nurse. Cannot read clinical notes. */
 
 const TABS = [
-  { key: "dashboard", label: "Appointments", icon: "calendar" },
+  { key: "dashboard", label: "Overview", icon: "home" },
   { key: "bookings", label: "Bookings", icon: "document" },
   { key: "queue", label: "Queue", icon: "queue" },
 ];
 
 export default function SecretaryDashboard({ currentUser, onLogout, accessToken }) {
-  const { data, update, notify, moveTo, toast, hours, queue } = useStaffTools(accessToken);
+  const { data, notify, moveTo, toast, hours, queue , saveSchedule: saveHours} = useStaffTools(accessToken);
   const { modal, success, formError, setSuccess, setFormError, open, close } = useModal();
   const [view, setView] = useState("dashboard");
   const [filter, setFilter] = useState("All");
@@ -90,13 +90,17 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken 
     notify(text);
   };
 
-  const saveSchedule = (event) => {
+  const saveSchedule = async (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const next = schedule.map((s, i) => ({ ...s, open: form.get(`open${i}`), close: form.get(`close${i}`) }));
     const bad = next.find((s) => !s.open || !s.close || toMinutes(s.close) <= toMinutes(s.open));
     if (bad) return setFormError(`${bad.label}: closing time must be later than opening time.`);
-    update({ schedule: next });
+    try {
+      await saveHours(next);
+    } catch (error) {
+      return setFormError(error.message);
+    }
     setSuccess("Clinic schedule was updated.");
     notify("Clinic schedule was updated");
   };

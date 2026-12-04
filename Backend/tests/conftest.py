@@ -10,7 +10,8 @@ from fastapi import HTTPException
 
 from datetime import datetime, timezone
 
-from app.repositories import account_repository, booking_repository, clinic_repository
+from app.repositories import account_repository, booking_repository, clinic_repository, hours_repository, session_repository
+import app.repositories as _repositories
 
 def _utcnow():
     return datetime.now(timezone.utc).replace(tzinfo=None)
@@ -68,6 +69,17 @@ def fake_database(monkeypatch):
     monkeypatch.setattr(account_repository, "get_account_by_id", get_by_id)
     monkeypatch.setattr(account_repository, "get_account_by_email", get_by_email)
     monkeypatch.setattr(account_repository, "update_password_hash", update_hash)
+
+    def list_staff():
+        return [
+            {"account_id": index, "id_number": a["id_number"], "full_name": a["full_name"],
+             "email": a["email"], "phone": a["phone"], "role": a["role"],
+             "duty_status": "Available", "is_active": a.get("is_active", True)}
+            for index, a in enumerate(accounts.values(), start=1)
+            if a["role"] in ("secretary", "nurse", "doctor")
+        ]
+
+    monkeypatch.setattr(account_repository, "list_staff", list_staff)
 
     def list_bookings(start_date=None, end_date=None):
         found = [
@@ -224,7 +236,8 @@ def fake_database(monkeypatch):
                               "diagnosis": fields["diagnosis"], "followUp": fields["followUp"],
                               "selfCare": fields["selfCare"], "warningSigns": fields["warningSigns"],
                               "notes": fields["notes"], "created_at": _utcnow(),
-                              "doctor": accounts[doctor.casefold()]["full_name"], "medications": list(medications)})
+                              "doctor": accounts[doctor.casefold()]["full_name"],
+                              "medications": [m["instructions"] if isinstance(m, dict) else m for m in medications]})
 
     def list_consultations(visit_ids):
         return [dict(c) for c in reversed(consultations) if c["visit_id"] in visit_ids]
@@ -245,3 +258,111 @@ def fake_database(monkeypatch):
         "list_consultations": list_consultations, "add_activity": add_activity, "list_activity": list_activity,
     }.items():
         monkeypatch.setattr(clinic_repository, name, function)
+
+    # ------------------------------------------------- sessions and reset codes
+    sessions: dict[str, dict] = {}
+    resets: dict[str, dict] = {}
+
+    def create_session(token_hash, id_number, expires_at, now):
+        for key in [k for k, v in sessions.items() if v["expires_at"] <= now]:
+            del sessions[key]
+        sessions[token_hash] = {"id_number": id_number.strip().casefold(), "expires_at": expires_at}
+
+    def get_session_user(token_hash, now):
+        found = sessions.get(token_hash)
+        if not found or found["expires_at"] <= now:
+            return None
+        account = accounts.get(found["id_number"])
+        if not account or account.get("is_active", True) is False:
+            return None
+        return dict(account)
+
+    def delete_session(token_hash):
+        sessions.pop(token_hash, None)
+
+    def delete_for_id(id_number):
+        for key in [k for k, v in sessions.items() if v["id_number"] == id_number.strip().casefold()]:
+            del sessions[key]
+
+    def save_reset_code(id_number, otp_hash, expires_at, now):
+        resets[id_number.strip().casefold()] = {
+            "otp_hash": otp_hash, "reset_token_hash": None, "attempts": 0, "expires_at": expires_at,
+        }
+
+    def get_reset(id_number):
+        found = resets.get(id_number.strip().casefold())
+        return dict(found) if found else None
+
+    def add_failed_attempt(id_number):
+        resets[id_number.strip().casefold()]["attempts"] += 1
+
+    def mark_verified(id_number, reset_token_hash, expires_at):
+        resets[id_number.strip().casefold()].update(reset_token_hash=reset_token_hash, expires_at=expires_at)
+
+    def delete_reset(id_number):
+        resets.pop(id_number.strip().casefold(), None)
+
+    for name, function in {
+        "create_session": create_session, "get_session_user": get_session_user,
+        "delete_session": delete_session, "delete_sessions_for_id_number": delete_for_id,
+        "save_reset_code": save_reset_code, "get_reset": get_reset,
+        "add_failed_attempt": add_failed_attempt, "mark_verified": mark_verified,
+        "delete_reset": delete_reset,
+    }.items():
+        monkeypatch.setattr(session_repository, name, function)
+
+    # ------------------------------------------------------------ opening hours
+    saved_hours: list[dict] = [
+        {"label": label, "day": day, "open": opens, "close": closes}
+        for label, day, opens, closes in [
+            ("Weekdays", d, "08:00", "17:00") for d in (1, 2, 3, 4, 5)
+        ] + [
+            ("Weekday evenings", d, "18:00", "21:00") for d in (1, 2, 3, 4, 5)
+        ] + [("Saturday morning", 6, "08:00", "12:00"), ("Saturday afternoon", 6, "13:00", "17:00")]
+    ]
+
+    def replace_sessions(rows):
+        saved_hours[:] = [dict(r) for r in rows]
+
+    monkeypatch.setattr(hours_repository, "list_sessions", lambda: sorted((dict(r) for r in saved_hours), key=lambda r: (r["day"], r["open"])))
+    monkeypatch.setattr(hours_repository, "replace_sessions", replace_sessions)
+
+
+# ---------------------------------------------------------------------------
+# Optional: run the real SQL (translated to SQLite) instead of the fakes above
+# ---------------------------------------------------------------------------
+
+import importlib
+import inspect
+import pkgutil
+
+# Taken at import time, before any test replaces them with fakes.
+_REAL_FUNCTIONS = {}
+for _info in pkgutil.iter_modules(_repositories.__path__):
+    _module = importlib.import_module(f"app.repositories.{_info.name}")
+    _REAL_FUNCTIONS[_module] = {
+        name: function
+        for name, function in vars(_module).items()
+        if inspect.isfunction(function) and function.__module__ == _module.__name__
+    }
+
+
+@pytest.fixture
+def sql_db(monkeypatch, fake_database):
+    """Real repository SQL on an in-memory SQLite copy of database/schema.sql."""
+    pytest.importorskip("sqlglot")
+    from tests import sql_support
+
+    database = sql_support.create_database()
+    for module, functions in _REAL_FUNCTIONS.items():
+        for name, function in functions.items():
+            monkeypatch.setattr(module, name, function)
+        if hasattr(module, "get_connection"):
+            monkeypatch.setattr(module, "get_connection", lambda: sql_support.Connection(database))
+
+    from app.services import auth_service
+
+    for id_number, name, email, phone, password, role in DEMO_ACCOUNTS:
+        hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=4)).decode()
+        account_repository.create_account(id_number, name, email, phone, hashed, role)
+    return database
