@@ -8,7 +8,13 @@ import bcrypt
 import pytest
 from fastapi import HTTPException
 
-from app.repositories import account_repository, booking_repository
+from datetime import datetime, timezone
+
+from app.repositories import account_repository, booking_repository, clinic_repository
+
+def _utcnow():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
 
 DEMO_ACCOUNTS = [
     ("CTU-2026-0001", "Demo Patient", "patient@smartclinic.local", "09123456789", "Patient123!", "user"),
@@ -79,7 +85,7 @@ def fake_database(monkeypatch):
     def create_booking(booking):
         if slot_is_taken(booking["date"], booking["time"]):
             raise HTTPException(status_code=409, detail="Sorry, that time was just booked. Choose another.")
-        bookings.append(dict(booking))
+        bookings.append({"status": "booked", **booking})
 
     def update_booking(reference, booking):
         stored = next((b for b in bookings if b["reference"] == reference.strip().upper()), None)
@@ -87,7 +93,7 @@ def fake_database(monkeypatch):
             raise HTTPException(status_code=404, detail="Booking not found.")
         if slot_is_taken(booking["date"], booking["time"], ignore=stored["reference"]):
             raise HTTPException(status_code=409, detail="Sorry, that time was just booked. Choose another.")
-        stored.update(booking)
+        stored.update({k: v for k, v in booking.items() if k != "status"})
 
     def delete_booking(reference):
         stored = next((b for b in bookings if b["reference"] == reference.strip().upper()), None)
@@ -100,3 +106,142 @@ def fake_database(monkeypatch):
     monkeypatch.setattr(booking_repository, "create_booking", create_booking)
     monkeypatch.setattr(booking_repository, "update_booking", update_booking)
     monkeypatch.setattr(booking_repository, "delete_booking", delete_booking)
+
+
+    # ---------------------------------------------------------------- clinic
+    patients: list[dict] = []
+    visits: list[dict] = []
+    vitals_rows: list[dict] = []
+    consultations: list[dict] = []
+    activity: list[dict] = []
+    counter = {"patient": 0, "visit": 0, "vitals": 0, "consultation": 0, "activity": 0}
+
+    def next_id(kind):
+        counter[kind] += 1
+        return counter[kind]
+
+    def patient_view(p):
+        return {"patient_id": p["patient_id"], "id_number": p["id_number"], "name": p["name"],
+                "type": p["type"], "phone": p["phone"]}
+
+    def find_by_id_number(id_number):
+        found = next((p for p in patients if p["id_number"] and p["id_number"].lower() == id_number.strip().lower()), None)
+        return patient_view(found) if found else None
+
+    def find_by_contact(name, digits):
+        if not digits:
+            return None
+        found = next((p for p in patients if p["name"].lower() == name.strip().lower()
+                      and "".join(c for c in p["phone"] if c.isdigit()) == digits), None)
+        return patient_view(found) if found else None
+
+    def create_patient(id_number, name, patient_type, phone):
+        patient = {"patient_id": next_id("patient"), "id_number": id_number or None, "name": name,
+                   "type": patient_type, "phone": phone or "",
+                   "account_id": id_number if id_number and id_number.strip().casefold() in accounts else None}
+        patients.append(patient)
+        return patient["patient_id"]
+
+    def update_patient(patient_id, name, patient_type, phone):
+        patient = next(p for p in patients if p["patient_id"] == patient_id)
+        patient.update(name=name, type=patient_type, phone=phone or "")
+
+    def link_account(id_number):
+        for patient in patients:
+            if patient["id_number"] == id_number and not patient["account_id"]:
+                patient["account_id"] = id_number
+
+    def visit_view(v):
+        patient = next(p for p in patients if p["patient_id"] == v["patient_id"])
+        booking = next((b for b in bookings if b["reference"] == v["appointment_id"]), None)
+        return {
+            "visit_id": v["visit_id"], "patient_id": patient["patient_id"], "id_number": patient["id_number"],
+            "name": patient["name"], "type": patient["type"], "phone": patient["phone"],
+            "reason": v["reason"] or "", "stage": v["stage"], "scheduled_time": v["scheduled_time"],
+            "appointment_reference": booking["reference"] if booking else None,
+            "service": booking["service"] if booking else None,
+            "visit_date": v["visit_date"], "checked_in_at": v["checked_in_at"],
+        }
+
+    def find_active_visit(patient_id, visit_date):
+        found = next((v for v in visits if v["patient_id"] == patient_id
+                      and v["visit_date"] == visit_date and v["stage"] != "Done"), None)
+        return found["visit_id"] if found else None
+
+    def create_visit(patient_id, visit_date, scheduled_time, reason, stage, registered_by, appointment_id=None):
+        visit = {"visit_id": next_id("visit"), "patient_id": patient_id, "appointment_id": appointment_id,
+                 "visit_date": visit_date, "scheduled_time": scheduled_time, "reason": reason,
+                 "stage": stage, "checked_in_at": _utcnow()}
+        visits.append(visit)
+        if appointment_id:
+            next(b for b in bookings if b["reference"] == appointment_id)["status"] = "checked_in"
+        return visit["visit_id"]
+
+    def get_visit(visit_id):
+        found = next((v for v in visits if v["visit_id"] == visit_id), None)
+        return visit_view(found) if found else None
+
+    def list_visits(visit_date):
+        return [visit_view(v) for v in visits if v["visit_date"] == visit_date]
+
+    def list_finished(id_number):
+        return [visit_view(v) for v in reversed(visits) if v["stage"] == "Done"
+                and next(p for p in patients if p["patient_id"] == v["patient_id"])["id_number"] == id_number]
+
+    def update_visit(visit_id, reason, scheduled_time):
+        visit = next(v for v in visits if v["visit_id"] == visit_id)
+        visit.update(reason=reason, scheduled_time=scheduled_time)
+
+    def set_stage(visit_id, stage):
+        next(v for v in visits if v["visit_id"] == visit_id)["stage"] = stage
+
+    def get_appointment(reference):
+        booking = next((b for b in bookings if b["reference"] == reference.strip().upper()), None)
+        if not booking:
+            return None
+        return {"appointment_id": booking["reference"], "reference": booking["reference"],
+                "service": booking["service"], "date": booking["date"], "time": booking["time"],
+                "name": booking["name"], "phone": booking["phone"], "notes": booking["notes"],
+                "status": booking["status"]}
+
+    def add_vitals(visit_id, values, notes, recorded_by):
+        vitals_rows.append({"vitals_id": next_id("vitals"), "visit_id": visit_id,
+                            "vitals": {k: str(values.get(k, "")) for k in
+                                       ("bloodPressure", "temperature", "pulseRate", "respiratoryRate", "weight", "height")},
+                            "notes": notes, "recorded_at": _utcnow(),
+                            "by": accounts[recorded_by.casefold()]["full_name"]})
+
+    def list_vitals(visit_ids):
+        return [dict(r) for r in reversed(vitals_rows) if r["visit_id"] in visit_ids]
+
+    def has_vitals(visit_id):
+        return any(r["visit_id"] == visit_id for r in vitals_rows)
+
+    def add_consultation(visit_id, doctor, fields, medications):
+        if any(c["visit_id"] == visit_id for c in consultations):
+            raise HTTPException(status_code=409, detail="A consultation was already saved for this visit.")
+        consultations.append({"consultation_id": next_id("consultation"), "visit_id": visit_id,
+                              "diagnosis": fields["diagnosis"], "followUp": fields["followUp"],
+                              "selfCare": fields["selfCare"], "warningSigns": fields["warningSigns"],
+                              "notes": fields["notes"], "created_at": _utcnow(),
+                              "doctor": accounts[doctor.casefold()]["full_name"], "medications": list(medications)})
+
+    def list_consultations(visit_ids):
+        return [dict(c) for c in reversed(consultations) if c["visit_id"] in visit_ids]
+
+    def add_activity(text, role, id_number):
+        activity.append({"log_id": next_id("activity"), "text": text, "role": role, "created_at": _utcnow()})
+
+    def list_activity(limit=8):
+        return [dict(a) for a in reversed(activity)][:limit]
+
+    for name, function in {
+        "find_patient_by_id_number": find_by_id_number, "find_patient_by_contact": find_by_contact,
+        "create_patient": create_patient, "update_patient": update_patient, "link_account": link_account,
+        "find_active_visit": find_active_visit, "create_visit": create_visit, "get_visit": get_visit,
+        "list_visits": list_visits, "list_finished_visits_for": list_finished, "update_visit": update_visit,
+        "set_stage": set_stage, "get_appointment": get_appointment, "add_vitals": add_vitals,
+        "list_vitals": list_vitals, "has_vitals": has_vitals, "add_consultation": add_consultation,
+        "list_consultations": list_consultations, "add_activity": add_activity, "list_activity": list_activity,
+    }.items():
+        monkeypatch.setattr(clinic_repository, name, function)
