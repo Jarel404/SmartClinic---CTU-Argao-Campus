@@ -3,6 +3,7 @@ import { BookingModal, BookingsPanel, TodayBookingsCard } from "./BookingsPanel"
 import { useBookings } from "./bookingsApi";
 import { confirmAction } from "./ConfirmDialog";
 import { ExamSchedulePanel } from "./ExamScheduleViews";
+import { IssuedDocumentsPanel } from "./DocumentRequestViews";
 import {
   ActivityCard, FormEnd, Hero, HoursCard, MiniList, PATIENT_TYPES, PatientHeader, QuickActions, QueueView,
   StaffShell, StatCards, SuccessBody, toMinutes, useModal, useStaffTools,
@@ -16,6 +17,7 @@ const TABS = [
   { key: "bookings", label: "Bookings", icon: "document" },
   { key: "queue", label: "Queue", icon: "queue" },
   { key: "exam", label: "Exams", icon: "calendar" },
+  { key: "documents", label: "Documents", icon: "file" },
 ];
 
 export default function SecretaryDashboard({ currentUser, onLogout, accessToken }) {
@@ -295,6 +297,8 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken 
       )}
 
       {view === "exam" && <ExamSchedulePanel token={accessToken} />}
+
+      {view === "documents" && <IssuedDocumentsPanel token={accessToken} />}
 
       {view === "queue" && (
         <QueueView patients={patients} filter={filter} onFilter={setFilter} button={addButton}

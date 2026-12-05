@@ -349,6 +349,34 @@ END
 GO
 
 /* ---------------------------------------------------------------------------
+   Part 8: document requests (patients ask, nurse and doctor answer)
+   --------------------------------------------------------------------------- */
+
+IF OBJECT_ID(N'dbo.document_requests', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.document_requests (
+        request_id     INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_document_requests PRIMARY KEY,
+        patient_id     INT NOT NULL CONSTRAINT FK_docreq_patient REFERENCES dbo.accounts (account_id),
+        doc_type       NVARCHAR(10) NOT NULL
+            CONSTRAINT CK_docreq_type CHECK (doc_type IN (N'excuse', N'referral')),
+        reason         NVARCHAR(500) NOT NULL,           -- why the patient needs it (private)
+        absent_from    DATE NULL,                        -- excuse slip: days the patient asks to be excused
+        absent_to      DATE NULL,
+        status         NVARCHAR(10) NOT NULL CONSTRAINT DF_docreq_status DEFAULT (N'pending')
+            CONSTRAINT CK_docreq_status CHECK (status IN (N'pending', N'issued', N'declined', N'cancelled')),
+        handled_by     INT NULL CONSTRAINT FK_docreq_handler REFERENCES dbo.accounts (account_id),
+        response       NVARCHAR(500) NULL,               -- optional message when issued, required when declined
+        issue_from     DATE NULL,                        -- what is printed on the issued document
+        issue_to       DATE NULL,
+        referred_to    NVARCHAR(150) NULL,
+        remarks        NVARCHAR(500) NULL,
+        created_at     DATETIME2(3) NOT NULL CONSTRAINT DF_docreq_created DEFAULT (SYSUTCDATETIME()),
+        handled_at     DATETIME2(3) NULL
+    );
+END
+GO
+
+/* ---------------------------------------------------------------------------
    Check: list every table that now exists
    --------------------------------------------------------------------------- */
 SELECT t.name AS table_name,

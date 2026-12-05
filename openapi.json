@@ -1344,6 +1344,285 @@
         ]
       }
     },
+    "/api/me/document-requests": {
+      "get": {
+        "summary": "My Requests",
+        "operationId": "my_requests_api_me_document_requests_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response My Requests Api Me Document Requests Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Request Document",
+        "operationId": "request_document_api_me_document_requests_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentRequestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Request Document Api Me Document Requests Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/me/document-requests/{request_id}/cancel": {
+      "post": {
+        "summary": "Cancel Request",
+        "operationId": "cancel_request_api_me_document_requests__request_id__cancel_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Request Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Cancel Request Api Me Document Requests  Request Id  Cancel Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/document-requests": {
+      "get": {
+        "summary": "Staff Requests",
+        "operationId": "staff_requests_api_document_requests_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Staff Requests Api Document Requests Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/document-requests/issued": {
+      "get": {
+        "summary": "Issued Documents",
+        "operationId": "issued_documents_api_document_requests_issued_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Issued Documents Api Document Requests Issued Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/document-requests/{request_id}/issue": {
+      "post": {
+        "summary": "Issue Document",
+        "operationId": "issue_document_api_document_requests__request_id__issue_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Request Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Issue Document Api Document Requests  Request Id  Issue Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/document-requests/{request_id}/decline": {
+      "post": {
+        "summary": "Decline Request",
+        "operationId": "decline_request_api_document_requests__request_id__decline_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Request Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclineIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Decline Request Api Document Requests  Request Id  Decline Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/exam-schedules": {
       "get": {
         "summary": "Exam Schedules",
@@ -2125,6 +2404,57 @@
         ],
         "title": "ConsultationIn"
       },
+      "DeclineIn": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "DeclineIn"
+      },
+      "DocumentRequestIn": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "excuse",
+              "referral"
+            ],
+            "title": "Type"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason"
+          },
+          "absentFrom": {
+            "type": "string",
+            "maxLength": 10,
+            "title": "Absentfrom",
+            "default": ""
+          },
+          "absentTo": {
+            "type": "string",
+            "maxLength": 10,
+            "title": "Absentto",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "reason"
+        ],
+        "title": "DocumentRequestIn"
+      },
       "DutyChange": {
         "properties": {
           "duty": {
@@ -2255,6 +2585,42 @@
           "sessions"
         ],
         "title": "HoursUpdate"
+      },
+      "IssueIn": {
+        "properties": {
+          "issueFrom": {
+            "type": "string",
+            "maxLength": 10,
+            "title": "Issuefrom",
+            "default": ""
+          },
+          "issueTo": {
+            "type": "string",
+            "maxLength": 10,
+            "title": "Issueto",
+            "default": ""
+          },
+          "referredTo": {
+            "type": "string",
+            "maxLength": 150,
+            "title": "Referredto",
+            "default": ""
+          },
+          "remarks": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Remarks",
+            "default": ""
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Message",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "IssueIn"
       },
       "LoginRequest": {
         "properties": {

@@ -7,6 +7,7 @@ import {
 import { confirmAction } from "./ConfirmDialog";
 import { useApi } from "./clinicApi";
 import { MedicinePicker } from "./InventoryViews";
+import { StaffRequestsPanel, usePendingRequests } from "./DocumentRequestViews";
 
 /* Doctor: consultations. Sees patients sent by the nurse, reads the checkup,
    writes the consultation and completes the visit. No staff or admin tools. */
@@ -15,6 +16,7 @@ const TABS = [
   { key: "dashboard", label: "Overview", icon: "home" },
   { key: "queue", label: "My patients", icon: "queue" },
   { key: "documents", label: "Records", icon: "file" },
+  { key: "requests", label: "Requests", icon: "document" },
 ];
 const STAGE_KEYS = ["With Doctor", "Done"];
 const CHECKUP = "Initial checkup";
@@ -24,6 +26,7 @@ export default function DoctorDashboard({ currentUser, onLogout, accessToken }) 
   const { data, notify, moveTo, toast, hours, queue } = useStaffTools(accessToken);
   const { modal, success, formError, setSuccess, setFormError, open, close } = useModal();
   const [view, setView] = useState("dashboard");
+  const pendingRequests = usePendingRequests(accessToken);
   const [filter, setFilter] = useState("All");
   const [rows, setRows] = useState([]); // medicines picked from the stock list
   const stock = useApi(accessToken, "medicines", { every: 20000 });
@@ -152,7 +155,7 @@ export default function DoctorDashboard({ currentUser, onLogout, accessToken }) 
   const next = waiting[0];
 
   return (
-    <StaffShell user={currentUser} roleLabel="Doctor" tabs={TABS} view={view} onView={goTo} onLogout={onLogout}
+    <StaffShell user={currentUser} roleLabel="Doctor" tabs={TABS.map((t) => (t.key === "requests" ? { ...t, badge: pendingRequests } : t))} view={view} onView={goTo} onLogout={onLogout}
       modal={modalBody()} modalLabel={modal ? modalNames[modal.type] : ""} onCloseModal={close} toast={toast} notice={queue.error}>
 
       {view === "dashboard" && (
@@ -192,6 +195,8 @@ export default function DoctorDashboard({ currentUser, onLogout, accessToken }) 
           stageKeys={STAGE_KEYS} onOpen={(patient) => open("patientInfo", patient)} actionFor={actionFor} flagsFor={flagsFor}
           emptyText="No patients yet. The nurse sends them after the checkup." />
       )}
+
+      {view === "requests" && <StaffRequestsPanel token={accessToken} role="doctor" />}
 
       {view === "documents" && (
         <RecordsView kicker="Clinical records" title="Records" documents={documents}

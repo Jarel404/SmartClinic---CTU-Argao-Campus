@@ -1,5 +1,7 @@
 """The queue, vitals and consultation SQL, run for real (on SQLite) through the API."""
 
+from datetime import date
+
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -83,3 +85,32 @@ def test_exam_schedule_runs_on_real_sql(sql_db):
     assert moved.json()["examDate"] == "2026-07-02"
     assert client.delete(f"/api/exam-schedules/{listed[0]['id']}", headers=secretary).status_code == 200
     assert client.get("/api/exam-schedules").json() == {"schedules": []}
+
+
+def test_document_requests_run_on_real_sql(sql_db):
+    client = TestClient(app)
+    patient, nurse, doctor = login(client, "user"), login(client, "nurse"), login(client, "doctor")
+    today = date.today().isoformat()
+    excuse = {"type": "excuse", "reason": "I had a fever and could not attend class.", "absentFrom": today, "absentTo": today}
+    first = client.post("/api/me/document-requests", json=excuse, headers=patient)
+    assert first.status_code == 201, first.text
+    assert client.post("/api/me/document-requests", json=excuse, headers=patient).status_code == 409
+    referral = client.post("/api/me/document-requests", json={"type": "referral", "reason": "Cough for two weeks"}, headers=patient)
+    assert referral.status_code == 201, referral.text
+
+    assert [r["type"] for r in client.get("/api/document-requests", headers=nurse).json()["requests"]] == ["excuse"]
+    queue = client.get("/api/document-requests", headers=doctor).json()["requests"]
+    assert len(queue) == 2 and all(r["hasVisit"] is False for r in queue)
+
+    issued = client.post(f"/api/document-requests/{first.json()['id']}/issue", json={"remarks": "Rest"}, headers=nurse)
+    assert issued.status_code == 200, issued.text
+    assert issued.json()["issueFrom"] == today and issued.json()["handledBy"] == "Demo Nurse"
+    assert client.post(f"/api/document-requests/{first.json()['id']}/decline", json={"message": "late"}, headers=doctor).status_code == 409
+    declined = client.post(f"/api/document-requests/{referral.json()['id']}/decline", json={"message": "Please come in first."}, headers=doctor)
+    assert declined.json()["status"] == "declined"
+
+    secretary = login(client, "secretary")
+    printable = client.get("/api/document-requests/issued", headers=secretary).json()["requests"]
+    assert [r["reference"] for r in printable] == [issued.json()["reference"]] and "reason" not in printable[0]
+    mine = client.get("/api/me/document-requests", headers=patient).json()["requests"]
+    assert sorted(r["status"] for r in mine) == ["declined", "issued"]

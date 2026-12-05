@@ -556,7 +556,7 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
                   <button type="button" className="vp-btn line" onClick={() => setView("profile")}>Continue editing</button>
                 </div>
               )}
-              <MyResults visits={results.visits} error={results.error}
+              <MyResults token={accessToken} visits={results.visits} error={results.error}
                 onBook={onBook && (() => leave(() => onBook("consultation")))} />
             </div>
           ) : (

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PatientDocumentRequests } from "./DocumentRequestViews";
 
 /* "My Results", shown inside View Profile. Patients can only read it.
 
@@ -134,7 +135,7 @@ function Visit({ visit, open, onToggle, index }) {
   );
 }
 
-export default function MyResults({ visits = [], error = "", onBook }) {
+export default function MyResults({ visits = [], error = "", onBook, token }) {
   const [tab, setTab] = useState("history");
   const [openId, setOpenId] = useState(null);
 
@@ -262,7 +263,8 @@ export default function MyResults({ visits = [], error = "", onBook }) {
 
         {tab === "documents" && (
           <div className="mr-card">
-            {documents.length === 0 ? (
+            {token && <PatientDocumentRequests token={token} />}
+            {documents.length === 0 && token ? null : documents.length === 0 ? (
               <Empty icon="file" title="No documents yet"
                 text="Papers issued to you by the clinic will be kept here.">
                 <div className="mr-kinds"><span>Referrals</span><span>Medical certificates</span></div>

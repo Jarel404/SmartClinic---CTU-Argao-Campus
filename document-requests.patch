@@ -1,0 +1,1755 @@
+diff --git a/Backend/README.md b/Backend/README.md
+index 941c881..80703d1 100644
+--- a/Backend/README.md
++++ b/Backend/README.md
+@@ -91,6 +91,13 @@ Checking in a booking also marks the booking `checked_in`, so it can no longer b
+ | POST | `/api/exam-schedules` | admin, secretary | Post a date for a course (409 if that course already has that date) |
+ | PUT | `/api/exam-schedules/{id}` | admin, secretary | Move or edit a posted schedule |
+ | DELETE | `/api/exam-schedules/{id}` | admin, secretary | Remove a posted schedule |
++| GET | `/api/me/document-requests` | patient | The patient's own excuse slip and referral requests |
++| POST | `/api/me/document-requests` | patient | Ask for an excuse slip or referral letter (409 if one is already pending) |
++| POST | `/api/me/document-requests/{id}/cancel` | patient | Withdraw a pending request |
++| GET | `/api/document-requests` | nurse, doctor | Requests to answer (the nurse sees excuse slips only) |
++| GET | `/api/document-requests/issued` | secretary, nurse, doctor | Issued documents for printing (never includes the patient's reason) |
++| POST | `/api/document-requests/{id}/issue` | nurse (excuse), doctor | Issue the document |
++| POST | `/api/document-requests/{id}/decline` | nurse (excuse), doctor | Decline with a required reason |
+ | GET / POST | `/api/medicines` | admin, doctor, nurse (read) / admin (add) | Stock list |
+ | PATCH | `/api/medicines/{id}` | admin | Edit, or take a medicine off the list |
+ | POST | `/api/medicines/{id}/restock` | admin | Add stock (writes `stock_movements`) |
+diff --git a/Backend/app/api/documents.py b/Backend/app/api/documents.py
+new file mode 100644
+index 0000000..45e4fa5
+--- /dev/null
++++ b/Backend/app/api/documents.py
+@@ -0,0 +1,60 @@
++from fastapi import APIRouter, Body, Depends, HTTPException, Path
++
++from app.api.auth import AuthenticatedSession, require_session
++from app.models.documents import DeclineIn, DocumentRequestIn, IssueIn
++from app.services import document_service
++
++router = APIRouter()
++
++
++def _patient(session: AuthenticatedSession = Depends(require_session)) -> dict:
++    if session.user["role"] != "user":
++        raise HTTPException(status_code=403, detail="Only patients can request documents.")
++    return session.user
++
++
++def _answerer(session: AuthenticatedSession = Depends(require_session)) -> dict:
++    if session.user["role"] not in ("nurse", "doctor"):
++        raise HTTPException(status_code=403, detail="Only the nurse or doctor can answer document requests.")
++    return session.user
++
++
++def _releaser(session: AuthenticatedSession = Depends(require_session)) -> dict:
++    if session.user["role"] not in ("secretary", "nurse", "doctor"):
++        raise HTTPException(status_code=403, detail="Staff access is required.")
++    return session.user
++
++
++@router.get("/me/document-requests")
++def my_requests(user: dict = Depends(_patient)) -> dict:
++    return document_service.list_mine(user)
++
++
++@router.post("/me/document-requests", status_code=201)
++def request_document(request: DocumentRequestIn = Body(...), user: dict = Depends(_patient)) -> dict:
++    return document_service.create_request(user, request)
++
++
++@router.post("/me/document-requests/{request_id}/cancel")
++def cancel_request(request_id: int = Path(..., ge=1), user: dict = Depends(_patient)) -> dict:
++    return document_service.cancel_mine(user, request_id)
++
++
++@router.get("/document-requests")
++def staff_requests(user: dict = Depends(_answerer)) -> dict:
++    return document_service.list_for_staff(user)
++
++
++@router.get("/document-requests/issued")
++def issued_documents(user: dict = Depends(_releaser)) -> dict:
++    return document_service.list_issued(user)
++
++
++@router.post("/document-requests/{request_id}/issue")
++def issue_document(request_id: int = Path(..., ge=1), body: IssueIn = Body(...), user: dict = Depends(_answerer)) -> dict:
++    return document_service.issue(user, request_id, body)
++
++
++@router.post("/document-requests/{request_id}/decline")
++def decline_request(request_id: int = Path(..., ge=1), body: DeclineIn = Body(...), user: dict = Depends(_answerer)) -> dict:
++    return document_service.decline(user, request_id, body)
+diff --git a/Backend/app/main.py b/Backend/app/main.py
+index 44b6faa..64647c0 100644
+--- a/Backend/app/main.py
++++ b/Backend/app/main.py
+@@ -7,6 +7,7 @@ from app.api.admin import router as admin_router
+ from app.api.auth import router as auth_router
+ from app.api.bookings import router as bookings_router
+ from app.api.clinic import router as clinic_router
++from app.api.documents import router as documents_router
+ from app.api.exam_schedule import router as exam_schedule_router
+ from app.api.health import router as health_router
+ from app.api.hours import router as hours_router
+@@ -26,6 +27,7 @@ app.include_router(auth_router, prefix="/api")
+ app.include_router(admin_router, prefix="/api")
+ app.include_router(bookings_router, prefix="/api")
+ app.include_router(clinic_router, prefix="/api")
++app.include_router(documents_router, prefix="/api")
+ app.include_router(exam_schedule_router, prefix="/api")
+ app.include_router(health_router, prefix="/api")
+ app.include_router(hours_router, prefix="/api")
+diff --git a/Backend/app/models/documents.py b/Backend/app/models/documents.py
+new file mode 100644
+index 0000000..0664f27
+--- /dev/null
++++ b/Backend/app/models/documents.py
+@@ -0,0 +1,22 @@
++from typing import Literal
++
++from pydantic import BaseModel, Field
++
++
++class DocumentRequestIn(BaseModel):
++    type: Literal["excuse", "referral"]
++    reason: str = Field(..., min_length=5, max_length=500)
++    absentFrom: str = Field(default="", max_length=10)  # YYYY-MM-DD, excuse slip only
++    absentTo: str = Field(default="", max_length=10)
++
++
++class IssueIn(BaseModel):
++    issueFrom: str = Field(default="", max_length=10)
++    issueTo: str = Field(default="", max_length=10)
++    referredTo: str = Field(default="", max_length=150)
++    remarks: str = Field(default="", max_length=500)
++    message: str = Field(default="", max_length=500)  # optional note to the patient
++
++
++class DeclineIn(BaseModel):
++    message: str = Field(..., min_length=3, max_length=500)
+diff --git a/Backend/app/repositories/document_repository.py b/Backend/app/repositories/document_repository.py
+new file mode 100644
+index 0000000..c76f696
+--- /dev/null
++++ b/Backend/app/repositories/document_repository.py
+@@ -0,0 +1,127 @@
++"""Document requests (table dbo.document_requests)."""
++
++from contextlib import closing
++from datetime import date
++
++from app.core.database import get_connection
++
++_SELECT = """
++    SELECT r.request_id, a.id_number, a.full_name, r.doc_type, r.reason, r.absent_from, r.absent_to,
++           r.status, h.full_name, h.account_role, r.response, r.issue_from, r.issue_to, r.referred_to,
++           r.remarks, r.created_at, r.handled_at,
++           CASE WHEN EXISTS (
++               SELECT 1 FROM dbo.visits v JOIN dbo.patients p ON p.patient_id = v.patient_id
++               WHERE p.account_id = a.account_id OR LOWER(p.id_number) = LOWER(a.id_number)
++           ) THEN 1 ELSE 0 END
++    FROM dbo.document_requests r
++    JOIN dbo.accounts a ON a.account_id = r.patient_id
++    LEFT JOIN dbo.accounts h ON h.account_id = r.handled_by
++"""
++
++
++def _day(value):
++    if value is None or isinstance(value, date):
++        return value
++    return date.fromisoformat(str(value)[:10])
++
++
++def _from_row(row) -> dict:
++    return {
++        "id": row[0], "id_number": row[1], "patient_name": row[2], "type": row[3], "reason": row[4],
++        "absent_from": _day(row[5]), "absent_to": _day(row[6]), "status": row[7],
++        "handled_by": row[8], "handled_role": row[9], "response": row[10] or "",
++        "issue_from": _day(row[11]), "issue_to": _day(row[12]), "referred_to": row[13] or "",
++        "remarks": row[14] or "", "created_at": row[15], "handled_at": row[16], "has_visit": bool(row[17]),
++    }
++
++
++def get_request(request_id: int) -> dict | None:
++    with closing(get_connection()) as connection:
++        cursor = connection.cursor()
++        cursor.execute(_SELECT + " WHERE r.request_id = ?", request_id)
++        row = cursor.fetchone()
++        return _from_row(row) if row else None
++
++
++def create_request(id_number: str, doc_type: str, reason: str, absent_from, absent_to) -> int:
++    with closing(get_connection()) as connection:
++        with connection:
++            cursor = connection.cursor()
++            cursor.execute(
++                """
++                INSERT INTO dbo.document_requests (patient_id, doc_type, reason, absent_from, absent_to)
++                OUTPUT INSERTED.request_id
++                SELECT account_id, ?, ?, ?, ? FROM dbo.accounts WHERE id_number = ?
++                """,
++                doc_type, reason, absent_from, absent_to, id_number,
++            )
++            return cursor.fetchone()[0]
++
++
++def has_pending(id_number: str, doc_type: str) -> bool:
++    with closing(get_connection()) as connection:
++        cursor = connection.cursor()
++        cursor.execute(
++            """
++            SELECT COUNT(*) FROM dbo.document_requests r JOIN dbo.accounts a ON a.account_id = r.patient_id
++            WHERE a.id_number = ? AND r.doc_type = ? AND r.status = N'pending'
++            """,
++            id_number, doc_type,
++        )
++        return cursor.fetchone()[0] > 0
++
++
++def list_for_patient(id_number: str) -> list[dict]:
++    with closing(get_connection()) as connection:
++        cursor = connection.cursor()
++        cursor.execute(_SELECT + " WHERE a.id_number = ? ORDER BY r.created_at DESC, r.request_id DESC", id_number)
++        return [_from_row(row) for row in cursor.fetchall()]
++
++
++def list_for_staff(types: list[str], status: str | None = None) -> list[dict]:
++    marks = ", ".join("?" for _ in types)
++    sql = _SELECT + f" WHERE r.doc_type IN ({marks})"
++    params: list = list(types)
++    if status:
++        sql += " AND r.status = ?"
++        params.append(status)
++    sql += " ORDER BY r.created_at DESC, r.request_id DESC"
++    with closing(get_connection()) as connection:
++        cursor = connection.cursor()
++        cursor.execute(sql, *params)
++        return [_from_row(row) for row in cursor.fetchmany(300)]
++
++
++def resolve(request_id: int, status: str, handler_id_number: str, response: str,
++            issue_from, issue_to, referred_to: str, remarks: str) -> bool:
++    """Only changes a request that is still pending, so two staff can't both answer it."""
++    with closing(get_connection()) as connection:
++        with connection:
++            cursor = connection.cursor()
++            cursor.execute(
++                """
++                UPDATE dbo.document_requests
++                SET status = ?, response = ?, issue_from = ?, issue_to = ?, referred_to = ?, remarks = ?,
++                    handled_by = (SELECT account_id FROM dbo.accounts WHERE id_number = ?),
++                    handled_at = SYSUTCDATETIME()
++                WHERE request_id = ? AND status = N'pending'
++                """,
++                status, response or None, issue_from, issue_to, referred_to or None, remarks or None,
++                handler_id_number, request_id,
++            )
++            return cursor.rowcount > 0
++
++
++def cancel(request_id: int, id_number: str) -> bool:
++    with closing(get_connection()) as connection:
++        with connection:
++            cursor = connection.cursor()
++            cursor.execute(
++                """
++                UPDATE dbo.document_requests SET status = N'cancelled', handled_at = SYSUTCDATETIME()
++                WHERE request_id = ? AND status = N'pending'
++                  AND patient_id = (SELECT account_id FROM dbo.accounts WHERE id_number = ?)
++                """,
++                request_id, id_number,
++            )
++            return cursor.rowcount > 0
+diff --git a/Backend/app/services/document_service.py b/Backend/app/services/document_service.py
+new file mode 100644
+index 0000000..4d0c878
+--- /dev/null
++++ b/Backend/app/services/document_service.py
+@@ -0,0 +1,140 @@
++"""Document requests: a patient asks for an excuse slip or a referral letter, staff answer.
++
++Excuse slip: the nurse or the doctor can answer it. Referral letter: the doctor only.
++The patient's reason is private clinical information, so the secretary never receives it."""
++
++from datetime import date, datetime, timedelta
++
++from fastapi import HTTPException
++
++from app.models.documents import DeclineIn, DocumentRequestIn, IssueIn
++from app.repositories import clinic_repository, document_repository as repo
++
++LABELS = {"excuse": "Excuse slip", "referral": "Referral letter"}
++MAX_DAYS = 14
++
++
++def _iso(value):
++    if value is None:
++        return None
++    return value.isoformat() if isinstance(value, (date, datetime)) else str(value)
++
++
++def _view(item: dict, *, with_reason: bool = True) -> dict:
++    view = {
++        "id": item["id"], "reference": f"DOC-{item['id']:05d}", "type": item["type"],
++        "typeLabel": LABELS[item["type"]], "status": item["status"],
++        "patientName": item["patient_name"], "patientId": item["id_number"],
++        "absentFrom": _iso(item["absent_from"]), "absentTo": _iso(item["absent_to"]),
++        "issueFrom": _iso(item["issue_from"]), "issueTo": _iso(item["issue_to"]),
++        "referredTo": item["referred_to"], "remarks": item["remarks"], "message": item["response"],
++        "handledBy": item["handled_by"], "handledRole": item["handled_role"],
++        "requestedAt": _iso(item["created_at"]), "handledAt": _iso(item["handled_at"]),
++        "hasVisit": item["has_visit"],
++    }
++    if with_reason:
++        view["reason"] = item["reason"]
++    return view
++
++
++def _day(text: str, label: str) -> date:
++    try:
++        return date.fromisoformat(text)
++    except ValueError:
++        raise HTTPException(status_code=400, detail=f"{label}: enter a real date like 2026-12-04.")
++
++
++def _range(first: str, last: str, label: str) -> tuple[date, date]:
++    start = _day(first, label)
++    end = _day(last or first, label)
++    if end < start:
++        raise HTTPException(status_code=400, detail=f"{label}: the last day can't be before the first day.")
++    if (end - start).days + 1 > MAX_DAYS:
++        raise HTTPException(status_code=400, detail=f"{label}: an excuse slip can cover at most {MAX_DAYS} days.")
++    return start, end
++
++
++# ------------------------------------------------------------------ patient
++def list_mine(user: dict) -> dict:
++    return {"requests": [_view(item) for item in repo.list_for_patient(user["idNumber"])]}
++
++
++def create_request(user: dict, request: DocumentRequestIn) -> dict:
++    absent_from = absent_to = None
++    if request.type == "excuse":
++        absent_from, absent_to = _range(request.absentFrom, request.absentTo, "Dates")
++        if absent_from > date.today() + timedelta(days=7):
++            raise HTTPException(status_code=400, detail="Dates: that is too far ahead.")
++    if repo.has_pending(user["idNumber"], request.type):
++        raise HTTPException(
++            status_code=409,
++            detail=f"You already have a pending {LABELS[request.type].lower()} request. Wait for the clinic's answer first.",
++        )
++    request_id = repo.create_request(user["idNumber"], request.type, " ".join(request.reason.split()), absent_from, absent_to)
++    clinic_repository.add_activity(f"{LABELS[request.type]} was requested", user["role"], user["idNumber"])
++    return _view(repo.get_request(request_id))
++
++
++def cancel_mine(user: dict, request_id: int) -> dict:
++    if not repo.cancel(request_id, user["idNumber"]):
++        raise HTTPException(status_code=409, detail="Only your own pending requests can be cancelled.")
++    return _view(repo.get_request(request_id))
++
++
++# -------------------------------------------------------------------- staff
++def _types_for(role: str) -> list[str]:
++    return ["excuse", "referral"] if role == "doctor" else ["excuse"]
++
++
++def list_for_staff(user: dict) -> dict:
++    return {"requests": [_view(item) for item in repo.list_for_staff(_types_for(user["role"]))]}
++
++
++def list_issued(user: dict) -> dict:
++    """Printable documents. The secretary gets the document itself, never the patient's reason."""
++    types = ["excuse", "referral"] if user["role"] in ("doctor", "secretary") else ["excuse"]
++    return {"requests": [_view(item, with_reason=False) for item in repo.list_for_staff(types, "issued")]}
++
++
++def _open_for(user: dict, request_id: int) -> dict:
++    item = repo.get_request(request_id)
++    if not item or item["type"] not in _types_for(user["role"]):
++        # A nurse is told "not found" for a referral, so the existence of it isn't leaked.
++        raise HTTPException(status_code=404, detail="That request was not found.")
++    return item
++
++
++def _taken(item: dict) -> HTTPException:
++    who = f" by {item['handled_by']}" if item["handled_by"] else ""
++    return HTTPException(status_code=409, detail=f"This request was already {item['status']}{who}.")
++
++
++def issue(user: dict, request_id: int, body: IssueIn) -> dict:
++    item = _open_for(user, request_id)
++    if item["status"] != "pending":
++        raise _taken(item)
++    issue_from = issue_to = None
++    referred_to = ""
++    if item["type"] == "excuse":
++        issue_from, issue_to = _range(body.issueFrom or _iso(item["absent_from"]), body.issueTo or _iso(item["absent_to"]), "Dates")
++    else:
++        referred_to = " ".join(body.referredTo.split())
++        if len(referred_to) < 2:
++            raise HTTPException(status_code=400, detail="Write where the patient is referred to.")
++    if not repo.resolve(request_id, "issued", user["idNumber"], body.message.strip(), issue_from, issue_to, referred_to, body.remarks.strip()):
++        raise _taken(repo.get_request(request_id))
++    clinic_repository.add_activity(f"{LABELS[item['type']]} was issued", user["role"], user["idNumber"])
++    return _view(repo.get_request(request_id))
++
++
++def decline(user: dict, request_id: int, body: DeclineIn) -> dict:
++    item = _open_for(user, request_id)
++    if item["status"] != "pending":
++        raise _taken(item)
++    message = body.message.strip()
++    if len(message) < 3:
++        raise HTTPException(status_code=400, detail="Write a short reason for declining.")
++    if not repo.resolve(request_id, "declined", user["idNumber"], message, None, None, "", ""):
++        raise _taken(repo.get_request(request_id))
++    clinic_repository.add_activity(f"{LABELS[item['type']]} request was declined", user["role"], user["idNumber"])
++    return _view(repo.get_request(request_id))
+diff --git a/Backend/database/schema.sql b/Backend/database/schema.sql
+index 6831e5d..afd37b4 100644
+--- a/Backend/database/schema.sql
++++ b/Backend/database/schema.sql
+@@ -348,6 +348,34 @@ BEGIN
+ END
+ GO
+ 
++/* ---------------------------------------------------------------------------
++   Part 8: document requests (patients ask, nurse and doctor answer)
++   --------------------------------------------------------------------------- */
++
++IF OBJECT_ID(N'dbo.document_requests', N'U') IS NULL
++BEGIN
++    CREATE TABLE dbo.document_requests (
++        request_id     INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_document_requests PRIMARY KEY,
++        patient_id     INT NOT NULL CONSTRAINT FK_docreq_patient REFERENCES dbo.accounts (account_id),
++        doc_type       NVARCHAR(10) NOT NULL
++            CONSTRAINT CK_docreq_type CHECK (doc_type IN (N'excuse', N'referral')),
++        reason         NVARCHAR(500) NOT NULL,           -- why the patient needs it (private)
++        absent_from    DATE NULL,                        -- excuse slip: days the patient asks to be excused
++        absent_to      DATE NULL,
++        status         NVARCHAR(10) NOT NULL CONSTRAINT DF_docreq_status DEFAULT (N'pending')
++            CONSTRAINT CK_docreq_status CHECK (status IN (N'pending', N'issued', N'declined', N'cancelled')),
++        handled_by     INT NULL CONSTRAINT FK_docreq_handler REFERENCES dbo.accounts (account_id),
++        response       NVARCHAR(500) NULL,               -- optional message when issued, required when declined
++        issue_from     DATE NULL,                        -- what is printed on the issued document
++        issue_to       DATE NULL,
++        referred_to    NVARCHAR(150) NULL,
++        remarks        NVARCHAR(500) NULL,
++        created_at     DATETIME2(3) NOT NULL CONSTRAINT DF_docreq_created DEFAULT (SYSUTCDATETIME()),
++        handled_at     DATETIME2(3) NULL
++    );
++END
++GO
++
+ /* ---------------------------------------------------------------------------
+    Check: list every table that now exists
+    --------------------------------------------------------------------------- */
+diff --git a/Backend/tests/conftest.py b/Backend/tests/conftest.py
+index fec5064..54f9263 100644
+--- a/Backend/tests/conftest.py
++++ b/Backend/tests/conftest.py
+@@ -10,7 +10,7 @@ from fastapi import HTTPException
+ 
+ from datetime import datetime, timezone
+ 
+-from app.repositories import account_repository, booking_repository, clinic_repository, exam_schedule_repository, hours_repository, session_repository
++from app.repositories import account_repository, booking_repository, clinic_repository, document_repository, exam_schedule_repository, hours_repository, session_repository
+ import app.repositories as _repositories
+ 
+ def _utcnow():
+@@ -409,6 +409,61 @@ def fake_database(monkeypatch):
+     monkeypatch.setattr(exam_schedule_repository, "update_schedule", exam_update)
+     monkeypatch.setattr(exam_schedule_repository, "delete_schedule", exam_delete)
+ 
++    # -------------------------------------------------------- document requests
++    doc_rows: list[dict] = []
++    doc_next = [1]
++
++    def doc_account(id_number):
++        return accounts[id_number.strip().casefold()]
++
++    def doc_view(row):
++        view = dict(row)
++        view["has_visit"] = any(p["id_number"] and p["id_number"].lower() == row["id_number"].lower()
++                                and any(v["patient_id"] == p["patient_id"] for v in visits) for p in patients)
++        return view
++
++    def doc_create(id_number, doc_type, reason, absent_from, absent_to):
++        account = doc_account(id_number)
++        doc_rows.append({
++            "id": doc_next[0], "id_number": account["id_number"], "patient_name": account["full_name"],
++            "type": doc_type, "reason": reason, "absent_from": absent_from, "absent_to": absent_to,
++            "status": "pending", "handled_by": None, "handled_role": None, "response": "",
++            "issue_from": None, "issue_to": None, "referred_to": "", "remarks": "",
++            "created_at": _utcnow(), "handled_at": None,
++        })
++        doc_next[0] += 1
++        return doc_rows[-1]["id"]
++
++    def doc_resolve(request_id, status, handler_id_number, response, issue_from, issue_to, referred_to, remarks):
++        row = next((r for r in doc_rows if r["id"] == request_id), None)
++        if not row or row["status"] != "pending":
++            return False
++        handler = doc_account(handler_id_number)
++        row.update(status=status, handled_by=handler["full_name"], handled_role=handler["role"],
++                   response=response or "", issue_from=issue_from, issue_to=issue_to,
++                   referred_to=referred_to or "", remarks=remarks or "", handled_at=_utcnow())
++        return True
++
++    def doc_cancel(request_id, id_number):
++        row = next((r for r in doc_rows if r["id"] == request_id), None)
++        if not row or row["status"] != "pending" or row["id_number"].lower() != id_number.lower():
++            return False
++        row.update(status="cancelled", handled_at=_utcnow())
++        return True
++
++    def doc_for_staff(types, status=None):
++        rows = [r for r in reversed(doc_rows) if r["type"] in types and (status is None or r["status"] == status)]
++        return [doc_view(r) for r in rows]
++
++    monkeypatch.setattr(document_repository, "get_request", lambda rid: next((doc_view(r) for r in doc_rows if r["id"] == rid), None))
++    monkeypatch.setattr(document_repository, "create_request", doc_create)
++    monkeypatch.setattr(document_repository, "has_pending", lambda idn, t: any(
++        r["id_number"].lower() == idn.lower() and r["type"] == t and r["status"] == "pending" for r in doc_rows))
++    monkeypatch.setattr(document_repository, "list_for_patient", lambda idn: [doc_view(r) for r in reversed(doc_rows) if r["id_number"].lower() == idn.lower()])
++    monkeypatch.setattr(document_repository, "list_for_staff", doc_for_staff)
++    monkeypatch.setattr(document_repository, "resolve", doc_resolve)
++    monkeypatch.setattr(document_repository, "cancel", doc_cancel)
++
+ 
+ # ---------------------------------------------------------------------------
+ # Optional: run the real SQL (translated to SQLite) instead of the fakes above
+diff --git a/Backend/tests/test_documents.py b/Backend/tests/test_documents.py
+new file mode 100644
+index 0000000..5c48c50
+--- /dev/null
++++ b/Backend/tests/test_documents.py
+@@ -0,0 +1,138 @@
++"""Document requests: patients ask for an excuse slip or referral letter, nurse and doctor answer."""
++
++from datetime import date, timedelta
++
++from fastapi.testclient import TestClient
++
++from app.main import app
++from tests.test_clinic import add_patient, login
++
++TODAY = date.today().isoformat()
++EXCUSE = {"type": "excuse", "reason": "I had a fever and could not attend class.", "absentFrom": TODAY, "absentTo": TODAY}
++REFERRAL = {"type": "referral", "reason": "My cough is not getting better."}
++
++
++def ask(client, body):
++    return client.post("/api/me/document-requests", json=body, headers=login(client, "user"))
++
++
++def test_patient_requests_an_excuse_slip_and_sees_it_pending():
++    client = TestClient(app)
++    created = ask(client, EXCUSE)
++    assert created.status_code == 201, created.text
++    assert created.json()["status"] == "pending" and created.json()["reference"].startswith("DOC-")
++    mine = client.get("/api/me/document-requests", headers=login(client, "user")).json()["requests"]
++    assert [r["typeLabel"] for r in mine] == ["Excuse slip"]
++
++
++def test_request_is_checked_before_it_is_saved():
++    client = TestClient(app)
++    assert ask(client, {**EXCUSE, "reason": "no"}).status_code == 422            # reason too short
++    assert ask(client, {**EXCUSE, "absentFrom": ""}).status_code == 400          # excuse needs dates
++    assert ask(client, {**EXCUSE, "absentFrom": "2026-02-31"}).status_code == 400
++    assert ask(client, {**EXCUSE, "absentTo": (date.today() - timedelta(days=3)).isoformat()}).status_code == 400
++    assert ask(client, {**EXCUSE, "absentFrom": TODAY, "absentTo": (date.today() + timedelta(days=20)).isoformat()}).status_code == 400
++    assert ask(client, {**EXCUSE, "absentFrom": (date.today() + timedelta(days=30)).isoformat()}).status_code == 400
++    assert ask(client, {"type": "prescription", "reason": "I need a certificate"}).status_code == 422  # not allowed online
++    assert ask(client, EXCUSE).status_code == 201
++    assert ask(client, EXCUSE).status_code == 409                                # one pending per type
++    assert ask(client, REFERRAL).status_code == 201                              # other type is fine
++    assert client.post("/api/me/document-requests", json=EXCUSE).status_code == 401
++
++
++def test_only_patients_can_request_and_staff_cannot_use_patient_routes():
++    client = TestClient(app)
++    for role in ("nurse", "doctor", "secretary", "admin"):
++        headers = login(client, role)
++        assert client.post("/api/me/document-requests", json=EXCUSE, headers=headers).status_code == 403
++        assert client.get("/api/me/document-requests", headers=headers).status_code == 403
++    assert client.get("/api/document-requests", headers=login(client, "user")).status_code == 403
++    assert client.get("/api/document-requests", headers=login(client, "secretary")).status_code == 403
++    assert client.get("/api/document-requests", headers=login(client, "admin")).status_code == 403
++
++
++def test_nurse_sees_only_excuse_slips_but_doctor_sees_both():
++    client = TestClient(app)
++    ask(client, EXCUSE); ask(client, REFERRAL)
++    nurse, doctor = login(client, "nurse"), login(client, "doctor")
++    assert [r["type"] for r in client.get("/api/document-requests", headers=nurse).json()["requests"]] == ["excuse"]
++    assert sorted(r["type"] for r in client.get("/api/document-requests", headers=doctor).json()["requests"]) == ["excuse", "referral"]
++    referral_id = next(r["id"] for r in client.get("/api/document-requests", headers=doctor).json()["requests"] if r["type"] == "referral")
++    # The nurse can't read, issue or decline a referral.
++    assert client.post(f"/api/document-requests/{referral_id}/issue", json={"referredTo": "Hospital"}, headers=nurse).status_code == 404
++    assert client.post(f"/api/document-requests/{referral_id}/decline", json={"message": "Not allowed"}, headers=nurse).status_code == 404
++
++
++def test_either_nurse_or_doctor_can_issue_an_excuse_slip_and_the_first_one_wins():
++    client = TestClient(app)
++    ask(client, EXCUSE)
++    nurse, doctor = login(client, "nurse"), login(client, "doctor")
++    request_id = client.get("/api/document-requests", headers=nurse).json()["requests"][0]["id"]
++    issued = client.post(f"/api/document-requests/{request_id}/issue", json={"remarks": "Advised rest."}, headers=nurse)
++    assert issued.status_code == 200, issued.text
++    body = issued.json()
++    assert body["status"] == "issued" and body["handledBy"] == "Demo Nurse"
++    assert body["issueFrom"] == TODAY and body["issueTo"] == TODAY      # filled from the request
++    late = client.post(f"/api/document-requests/{request_id}/decline", json={"message": "Too late"}, headers=doctor)
++    assert late.status_code == 409 and "already issued by Demo Nurse" in late.json()["message"]
++    mine = client.get("/api/me/document-requests", headers=login(client, "user")).json()["requests"][0]
++    assert mine["status"] == "issued" and mine["remarks"] == "Advised rest."
++
++
++def test_declining_needs_a_reason_and_the_patient_sees_it():
++    client = TestClient(app)
++    ask(client, EXCUSE)
++    doctor = login(client, "doctor")
++    request_id = client.get("/api/document-requests", headers=doctor).json()["requests"][0]["id"]
++    assert client.post(f"/api/document-requests/{request_id}/decline", json={"message": ""}, headers=doctor).status_code == 422
++    assert client.post(f"/api/document-requests/{request_id}/decline", json={"message": "  "}, headers=doctor).status_code in (400, 422)
++    done = client.post(f"/api/document-requests/{request_id}/decline", json={"message": "Please come to the clinic first."}, headers=doctor)
++    assert done.status_code == 200 and done.json()["status"] == "declined"
++    mine = client.get("/api/me/document-requests", headers=login(client, "user")).json()["requests"][0]
++    assert mine["message"] == "Please come to the clinic first."
++    assert ask(client, EXCUSE).status_code == 201     # may ask again once it is no longer pending
++
++
++def test_referral_is_doctor_only_and_flags_a_patient_with_no_visit():
++    client = TestClient(app)
++    ask(client, REFERRAL)
++    doctor = login(client, "doctor")
++    row = client.get("/api/document-requests", headers=doctor).json()["requests"][0]
++    assert row["hasVisit"] is False                    # the doctor sees the warning
++    bad = client.post(f"/api/document-requests/{row['id']}/issue", json={"referredTo": " "}, headers=doctor)
++    assert bad.status_code == 400                      # destination is required
++    ok = client.post(f"/api/document-requests/{row['id']}/issue",
++                     json={"referredTo": "Argao District Hospital", "remarks": "For chest X-ray", "message": "Bring your ID."}, headers=doctor)
++    assert ok.status_code == 200 and ok.json()["referredTo"] == "Argao District Hospital"
++    add_patient(client, login(client, "secretary"))    # a visit now exists for CTU-2026-0001
++    ask(client, REFERRAL)
++    again = client.get("/api/document-requests", headers=doctor).json()["requests"][0]
++    assert again["hasVisit"] is True
++
++
++def test_patient_can_cancel_only_a_pending_request():
++    client = TestClient(app)
++    patient = login(client, "user")
++    request_id = ask(client, EXCUSE).json()["id"]
++    assert client.post(f"/api/me/document-requests/{request_id}/cancel", headers=patient).json()["status"] == "cancelled"
++    assert client.post(f"/api/me/document-requests/{request_id}/cancel", headers=patient).status_code == 409
++    nurse = login(client, "nurse")
++    assert client.get("/api/document-requests", headers=nurse).json()["requests"][0]["status"] == "cancelled"
++    assert client.post(f"/api/document-requests/{request_id}/issue", json={}, headers=nurse).status_code == 409
++
++
++def test_secretary_can_list_issued_documents_but_never_sees_the_reason():
++    client = TestClient(app)
++    ask(client, EXCUSE); ask(client, REFERRAL)
++    doctor, secretary = login(client, "doctor"), login(client, "secretary")
++    for row in client.get("/api/document-requests", headers=doctor).json()["requests"]:
++        body = {"referredTo": "Hospital"} if row["type"] == "referral" else {}
++        assert client.post(f"/api/document-requests/{row['id']}/issue", json=body, headers=doctor).status_code == 200
++    issued = client.get("/api/document-requests/issued", headers=secretary).json()["requests"]
++    assert sorted(r["type"] for r in issued) == ["excuse", "referral"]
++    assert all("reason" not in r for r in issued)
++    assert "fever" not in str(issued)
++    nurse_view = client.get("/api/document-requests/issued", headers=login(client, "nurse")).json()["requests"]
++    assert [r["type"] for r in nurse_view] == ["excuse"]
++    assert client.get("/api/document-requests/issued", headers=login(client, "admin")).status_code == 403
++    assert client.get("/api/document-requests/issued", headers=login(client, "user")).status_code == 403
+diff --git a/Backend/tests/test_sql_queries.py b/Backend/tests/test_sql_queries.py
+index a2426ea..5b6c586 100644
+--- a/Backend/tests/test_sql_queries.py
++++ b/Backend/tests/test_sql_queries.py
+@@ -1,5 +1,7 @@
+ """The queue, vitals and consultation SQL, run for real (on SQLite) through the API."""
+ 
++from datetime import date
++
+ from fastapi.testclient import TestClient
+ 
+ from app.main import app
+@@ -83,3 +85,32 @@ def test_exam_schedule_runs_on_real_sql(sql_db):
+     assert moved.json()["examDate"] == "2026-07-02"
+     assert client.delete(f"/api/exam-schedules/{listed[0]['id']}", headers=secretary).status_code == 200
+     assert client.get("/api/exam-schedules").json() == {"schedules": []}
++
++
++def test_document_requests_run_on_real_sql(sql_db):
++    client = TestClient(app)
++    patient, nurse, doctor = login(client, "user"), login(client, "nurse"), login(client, "doctor")
++    today = date.today().isoformat()
++    excuse = {"type": "excuse", "reason": "I had a fever and could not attend class.", "absentFrom": today, "absentTo": today}
++    first = client.post("/api/me/document-requests", json=excuse, headers=patient)
++    assert first.status_code == 201, first.text
++    assert client.post("/api/me/document-requests", json=excuse, headers=patient).status_code == 409
++    referral = client.post("/api/me/document-requests", json={"type": "referral", "reason": "Cough for two weeks"}, headers=patient)
++    assert referral.status_code == 201, referral.text
++
++    assert [r["type"] for r in client.get("/api/document-requests", headers=nurse).json()["requests"]] == ["excuse"]
++    queue = client.get("/api/document-requests", headers=doctor).json()["requests"]
++    assert len(queue) == 2 and all(r["hasVisit"] is False for r in queue)
++
++    issued = client.post(f"/api/document-requests/{first.json()['id']}/issue", json={"remarks": "Rest"}, headers=nurse)
++    assert issued.status_code == 200, issued.text
++    assert issued.json()["issueFrom"] == today and issued.json()["handledBy"] == "Demo Nurse"
++    assert client.post(f"/api/document-requests/{first.json()['id']}/decline", json={"message": "late"}, headers=doctor).status_code == 409
++    declined = client.post(f"/api/document-requests/{referral.json()['id']}/decline", json={"message": "Please come in first."}, headers=doctor)
++    assert declined.json()["status"] == "declined"
++
++    secretary = login(client, "secretary")
++    printable = client.get("/api/document-requests/issued", headers=secretary).json()["requests"]
++    assert [r["reference"] for r in printable] == [issued.json()["reference"]] and "reason" not in printable[0]
++    mine = client.get("/api/me/document-requests", headers=patient).json()["requests"]
++    assert sorted(r["status"] for r in mine) == ["declined", "issued"]
+diff --git a/openapi.json b/openapi.json
+index 2b779ad..7820af6 100644
+--- a/openapi.json
++++ b/openapi.json
+@@ -1344,6 +1344,285 @@
+         ]
+       }
+     },
++    "/api/me/document-requests": {
++      "get": {
++        "summary": "My Requests",
++        "operationId": "my_requests_api_me_document_requests_get",
++        "responses": {
++          "200": {
++            "description": "Successful Response",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "additionalProperties": true,
++                  "type": "object",
++                  "title": "Response My Requests Api Me Document Requests Get"
++                }
++              }
++            }
++          }
++        },
++        "security": [
++          {
++            "HTTPBearer": []
++          }
++        ]
++      },
++      "post": {
++        "summary": "Request Document",
++        "operationId": "request_document_api_me_document_requests_post",
++        "requestBody": {
++          "content": {
++            "application/json": {
++              "schema": {
++                "$ref": "#/components/schemas/DocumentRequestIn"
++              }
++            }
++          },
++          "required": true
++        },
++        "responses": {
++          "201": {
++            "description": "Successful Response",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "additionalProperties": true,
++                  "type": "object",
++                  "title": "Response Request Document Api Me Document Requests Post"
++                }
++              }
++            }
++          },
++          "422": {
++            "description": "Validation Error",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "$ref": "#/components/schemas/HTTPValidationError"
++                }
++              }
++            }
++          }
++        },
++        "security": [
++          {
++            "HTTPBearer": []
++          }
++        ]
++      }
++    },
++    "/api/me/document-requests/{request_id}/cancel": {
++      "post": {
++        "summary": "Cancel Request",
++        "operationId": "cancel_request_api_me_document_requests__request_id__cancel_post",
++        "security": [
++          {
++            "HTTPBearer": []
++          }
++        ],
++        "parameters": [
++          {
++            "name": "request_id",
++            "in": "path",
++            "required": true,
++            "schema": {
++              "type": "integer",
++              "minimum": 1,
++              "title": "Request Id"
++            }
++          }
++        ],
++        "responses": {
++          "200": {
++            "description": "Successful Response",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "type": "object",
++                  "additionalProperties": true,
++                  "title": "Response Cancel Request Api Me Document Requests  Request Id  Cancel Post"
++                }
++              }
++            }
++          },
++          "422": {
++            "description": "Validation Error",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "$ref": "#/components/schemas/HTTPValidationError"
++                }
++              }
++            }
++          }
++        }
++      }
++    },
++    "/api/document-requests": {
++      "get": {
++        "summary": "Staff Requests",
++        "operationId": "staff_requests_api_document_requests_get",
++        "responses": {
++          "200": {
++            "description": "Successful Response",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "additionalProperties": true,
++                  "type": "object",
++                  "title": "Response Staff Requests Api Document Requests Get"
++                }
++              }
++            }
++          }
++        },
++        "security": [
++          {
++            "HTTPBearer": []
++          }
++        ]
++      }
++    },
++    "/api/document-requests/issued": {
++      "get": {
++        "summary": "Issued Documents",
++        "operationId": "issued_documents_api_document_requests_issued_get",
++        "responses": {
++          "200": {
++            "description": "Successful Response",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "additionalProperties": true,
++                  "type": "object",
++                  "title": "Response Issued Documents Api Document Requests Issued Get"
++                }
++              }
++            }
++          }
++        },
++        "security": [
++          {
++            "HTTPBearer": []
++          }
++        ]
++      }
++    },
++    "/api/document-requests/{request_id}/issue": {
++      "post": {
++        "summary": "Issue Document",
++        "operationId": "issue_document_api_document_requests__request_id__issue_post",
++        "security": [
++          {
++            "HTTPBearer": []
++          }
++        ],
++        "parameters": [
++          {
++            "name": "request_id",
++            "in": "path",
++            "required": true,
++            "schema": {
++              "type": "integer",
++              "minimum": 1,
++              "title": "Request Id"
++            }
++          }
++        ],
++        "requestBody": {
++          "required": true,
++          "content": {
++            "application/json": {
++              "schema": {
++                "$ref": "#/components/schemas/IssueIn"
++              }
++            }
++          }
++        },
++        "responses": {
++          "200": {
++            "description": "Successful Response",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "type": "object",
++                  "additionalProperties": true,
++                  "title": "Response Issue Document Api Document Requests  Request Id  Issue Post"
++                }
++              }
++            }
++          },
++          "422": {
++            "description": "Validation Error",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "$ref": "#/components/schemas/HTTPValidationError"
++                }
++              }
++            }
++          }
++        }
++      }
++    },
++    "/api/document-requests/{request_id}/decline": {
++      "post": {
++        "summary": "Decline Request",
++        "operationId": "decline_request_api_document_requests__request_id__decline_post",
++        "security": [
++          {
++            "HTTPBearer": []
++          }
++        ],
++        "parameters": [
++          {
++            "name": "request_id",
++            "in": "path",
++            "required": true,
++            "schema": {
++              "type": "integer",
++              "minimum": 1,
++              "title": "Request Id"
++            }
++          }
++        ],
++        "requestBody": {
++          "required": true,
++          "content": {
++            "application/json": {
++              "schema": {
++                "$ref": "#/components/schemas/DeclineIn"
++              }
++            }
++          }
++        },
++        "responses": {
++          "200": {
++            "description": "Successful Response",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "type": "object",
++                  "additionalProperties": true,
++                  "title": "Response Decline Request Api Document Requests  Request Id  Decline Post"
++                }
++              }
++            }
++          },
++          "422": {
++            "description": "Validation Error",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "$ref": "#/components/schemas/HTTPValidationError"
++                }
++              }
++            }
++          }
++        }
++      }
++    },
+     "/api/exam-schedules": {
+       "get": {
+         "summary": "Exam Schedules",
+@@ -2125,6 +2404,57 @@
+         ],
+         "title": "ConsultationIn"
+       },
++      "DeclineIn": {
++        "properties": {
++          "message": {
++            "type": "string",
++            "maxLength": 500,
++            "minLength": 3,
++            "title": "Message"
++          }
++        },
++        "type": "object",
++        "required": [
++          "message"
++        ],
++        "title": "DeclineIn"
++      },
++      "DocumentRequestIn": {
++        "properties": {
++          "type": {
++            "type": "string",
++            "enum": [
++              "excuse",
++              "referral"
++            ],
++            "title": "Type"
++          },
++          "reason": {
++            "type": "string",
++            "maxLength": 500,
++            "minLength": 5,
++            "title": "Reason"
++          },
++          "absentFrom": {
++            "type": "string",
++            "maxLength": 10,
++            "title": "Absentfrom",
++            "default": ""
++          },
++          "absentTo": {
++            "type": "string",
++            "maxLength": 10,
++            "title": "Absentto",
++            "default": ""
++          }
++        },
++        "type": "object",
++        "required": [
++          "type",
++          "reason"
++        ],
++        "title": "DocumentRequestIn"
++      },
+       "DutyChange": {
+         "properties": {
+           "duty": {
+@@ -2256,6 +2586,42 @@
+         ],
+         "title": "HoursUpdate"
+       },
++      "IssueIn": {
++        "properties": {
++          "issueFrom": {
++            "type": "string",
++            "maxLength": 10,
++            "title": "Issuefrom",
++            "default": ""
++          },
++          "issueTo": {
++            "type": "string",
++            "maxLength": 10,
++            "title": "Issueto",
++            "default": ""
++          },
++          "referredTo": {
++            "type": "string",
++            "maxLength": 150,
++            "title": "Referredto",
++            "default": ""
++          },
++          "remarks": {
++            "type": "string",
++            "maxLength": 500,
++            "title": "Remarks",
++            "default": ""
++          },
++          "message": {
++            "type": "string",
++            "maxLength": 500,
++            "title": "Message",
++            "default": ""
++          }
++        },
++        "type": "object",
++        "title": "IssueIn"
++      },
+       "LoginRequest": {
+         "properties": {
+           "idNumber": {
+diff --git a/src/components/DoctorDashboard.jsx b/src/components/DoctorDashboard.jsx
+index ca18609..636d52f 100644
+--- a/src/components/DoctorDashboard.jsx
++++ b/src/components/DoctorDashboard.jsx
+@@ -7,6 +7,7 @@ import {
+ import { confirmAction } from "./ConfirmDialog";
+ import { useApi } from "./clinicApi";
+ import { MedicinePicker } from "./InventoryViews";
++import { StaffRequestsPanel, usePendingRequests } from "./DocumentRequestViews";
+ 
+ /* Doctor: consultations. Sees patients sent by the nurse, reads the checkup,
+    writes the consultation and completes the visit. No staff or admin tools. */
+@@ -15,6 +16,7 @@ const TABS = [
+   { key: "dashboard", label: "Overview", icon: "home" },
+   { key: "queue", label: "My patients", icon: "queue" },
+   { key: "documents", label: "Records", icon: "file" },
++  { key: "requests", label: "Requests", icon: "document" },
+ ];
+ const STAGE_KEYS = ["With Doctor", "Done"];
+ const CHECKUP = "Initial checkup";
+@@ -24,6 +26,7 @@ export default function DoctorDashboard({ currentUser, onLogout, accessToken })
+   const { data, notify, moveTo, toast, hours, queue } = useStaffTools(accessToken);
+   const { modal, success, formError, setSuccess, setFormError, open, close } = useModal();
+   const [view, setView] = useState("dashboard");
++  const pendingRequests = usePendingRequests(accessToken);
+   const [filter, setFilter] = useState("All");
+   const [rows, setRows] = useState([]); // medicines picked from the stock list
+   const stock = useApi(accessToken, "medicines", { every: 20000 });
+@@ -152,7 +155,7 @@ export default function DoctorDashboard({ currentUser, onLogout, accessToken })
+   const next = waiting[0];
+ 
+   return (
+-    <StaffShell user={currentUser} roleLabel="Doctor" tabs={TABS} view={view} onView={goTo} onLogout={onLogout}
++    <StaffShell user={currentUser} roleLabel="Doctor" tabs={TABS.map((t) => (t.key === "requests" ? { ...t, badge: pendingRequests } : t))} view={view} onView={goTo} onLogout={onLogout}
+       modal={modalBody()} modalLabel={modal ? modalNames[modal.type] : ""} onCloseModal={close} toast={toast} notice={queue.error}>
+ 
+       {view === "dashboard" && (
+@@ -193,6 +196,8 @@ export default function DoctorDashboard({ currentUser, onLogout, accessToken })
+           emptyText="No patients yet. The nurse sends them after the checkup." />
+       )}
+ 
++      {view === "requests" && <StaffRequestsPanel token={accessToken} role="doctor" />}
++
+       {view === "documents" && (
+         <RecordsView kicker="Clinical records" title="Records" documents={documents}
+           onOpen={(doc) => open("documentView", doc)} emptyText="No records yet. Checkups and consultations will appear here." />
+diff --git a/src/components/DocumentRequestViews.jsx b/src/components/DocumentRequestViews.jsx
+new file mode 100644
+index 0000000..d591d77
+--- /dev/null
++++ b/src/components/DocumentRequestViews.jsx
+@@ -0,0 +1,461 @@
++import { useEffect, useRef, useState } from "react";
++import { createPortal } from "react-dom";
++import ctuLogo from "../assets/CTU Logo.png";
++import { confirmAction } from "./ConfirmDialog";
++import { Empty } from "./StaffShared";
++import { sendJson, useApi } from "./clinicApi";
++
++/* Document requests.
++   PatientDocumentRequests: a patient asks for an excuse slip or a referral letter (My Results > Documents).
++   StaffRequestsPanel: the nurse (excuse slips) and the doctor (both) issue or decline them.
++   IssuedDocumentsPanel: the secretary finds and prints a document that was already issued.
++   DocumentSheet: the printable page. It never shows the patient's private reason. */
++
++const TYPES = { excuse: "Excuse slip", referral: "Referral letter" };
++const STATUS = { pending: "Pending", issued: "Issued", declined: "Declined", cancelled: "Cancelled" };
++const today = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
++const niceDate = (iso) =>
++  iso ? new Date(`${String(iso).slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }) : "";
++const niceRange = (a, b) => (!a ? "" : !b || a === b ? niceDate(a) : `${niceDate(a)} to ${niceDate(b)}`);
++// The server sends UTC time without a zone; show it in Philippine time.
++const issuedDay = (iso) => (iso ? new Date(`${String(iso).replace(" ", "T").slice(0, 19)}Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "Asia/Manila" }) : "");
++const stamp = (iso) => (iso ? new Date(`${String(iso).replace(" ", "T").slice(0, 19)}Z`).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" }) : "");
++
++const css = `
++.dr-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
++.dr-head h3 { margin:0; font-size:1rem; color:#0c2d57; }
++.dr-btn { min-height:40px; padding:0 16px; border:0; border-radius:10px; background:#0b72e7; color:#fff; font:600 .84rem 'Poppins', system-ui, sans-serif; cursor:pointer; white-space:nowrap; }
++.dr-btn:hover { background:#095cb9; } .dr-btn:disabled { opacity:.6; cursor:default; }
++.dr-btn.ghost { border:1px solid #c7d6ea; background:#fff; color:#0c2d57; } .dr-btn.ghost:hover { background:#f1f6fd; }
++.dr-btn.red { border:1px solid #efb2a8; background:#fff; color:#b3261e; } .dr-btn.red:hover { background:#fdf0ee; }
++.dr-btn.small { min-height:34px; padding:0 12px; font-size:.8rem; }
++.dr-list { margin:0; padding:0; list-style:none; display:grid; gap:10px; }
++.dr-item { display:grid; gap:8px; padding:14px 16px; border:1px solid #dbe5f2; border-radius:14px; background:#fff; }
++.dr-top { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
++.dr-top strong { color:#0c2d57; font-size:.92rem; }
++.dr-top small { color:#5b6b80; font-size:.76rem; }
++.dr-chip { display:inline-block; padding:2px 10px; border-radius:20px; font-size:.72rem; font-weight:700; }
++.dr-chip.pending { background:#fff4d6; color:#7a5200; } .dr-chip.issued { background:#dff5e7; color:#14663a; }
++.dr-chip.declined { background:#fde4e1; color:#8a2a1f; } .dr-chip.cancelled { background:#eceff3; color:#4a5565; }
++.dr-line { margin:0; color:#33475f; font-size:.84rem; line-height:1.5; overflow-wrap:anywhere; }
++.dr-line b { color:#0c2d57; }
++.dr-note { margin:0; padding:8px 12px; border-radius:10px; background:#f1f6fd; color:#33475f; font-size:.82rem; }
++.dr-warn { margin:0; padding:8px 12px; border-radius:10px; background:#fff4d6; color:#7a5200; font-size:.8rem; font-weight:600; }
++.dr-actions { display:flex; gap:8px; flex-wrap:wrap; }
++.dr-tabs { display:flex; gap:8px; margin:6px 0 14px; }
++.dr-tabs button { min-height:36px; padding:0 14px; border:1px solid #c7d6ea; border-radius:20px; background:#fff; color:#0c2d57; font:600 .8rem 'Poppins', system-ui, sans-serif; cursor:pointer; }
++.dr-tabs button[aria-pressed="true"] { border-color:#0b72e7; background:#0b72e7; color:#fff; }
++.dr-form { display:grid; gap:12px; margin:0 0 16px; padding:16px; border:1px solid #cfe0f7; border-radius:14px; background:#f6faff; }
++.dr-form label { display:grid; gap:4px; font-size:.78rem; font-weight:600; color:#12315c; }
++.dr-form input, .dr-form select, .dr-form textarea { width:100%; min-width:0; padding:10px 12px; border:1.5px solid #c7d6ea; border-radius:8px; background:#fff; font:400 .86rem 'Poppins', system-ui, sans-serif; color:#1b1d21; }
++.dr-form textarea { min-height:84px; resize:vertical; }
++.dr-form input:focus, .dr-form select:focus, .dr-form textarea:focus { outline:none; border-color:#0b72e7; box-shadow:0 0 0 3px #0b72e733; }
++.dr-row { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:12px; }
++.dr-err { margin:0; color:#9b1c1c; font-size:.82rem; font-weight:600; }
++.dr-hint { margin:0; color:#5b6b80; font-size:.76rem; font-weight:400; }
++.dr-overlay { position:fixed; inset:0; z-index:1500; display:grid; place-items:center; padding:16px; background:rgba(12,45,87,.45); overflow:auto; }
++.dr-modal { width:min(520px, 100%); max-height:calc(100vh - 32px); overflow:auto; padding:22px; border-radius:18px; background:#fff; box-shadow:0 24px 60px rgba(12,45,87,.3); }
++.dr-modal h2 { margin:0 0 4px; font-size:1.1rem; color:#0c2d57; }
++.dr-modal .dr-form { padding:0; border:0; background:none; margin:12px 0 0; }
++.dr-modal-actions { display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap; }
++@media (max-width:560px) { .dr-row { grid-template-columns:minmax(0,1fr); } }
++
++/* The printable page */
++.dr-sheet-wrap { position:fixed; inset:0; z-index:1600; overflow:auto; padding:24px 12px; background:rgba(12,45,87,.55); }
++.dr-bar { width:min(720px,100%); margin:0 auto 12px; display:flex; gap:10px; justify-content:flex-end; }
++.dr-sheet { width:min(720px,100%); margin:0 auto; padding:44px 48px 36px; background:#fff; color:#111; font:400 14px/1.6 Georgia, 'Times New Roman', serif; box-shadow:0 18px 50px rgba(0,0,0,.3); }
++.dr-letterhead { display:flex; align-items:center; gap:16px; padding-bottom:12px; border-bottom:2px solid #0c2d57; text-align:center; }
++.dr-letterhead img { width:70px; height:70px; object-fit:contain; }
++.dr-letterhead div { flex:1; line-height:1.35; }
++.dr-letterhead small { display:block; font-size:12px; } .dr-letterhead strong { display:block; font-size:17px; letter-spacing:.02em; }
++.dr-title { margin:26px 0 4px; text-align:center; font-size:20px; letter-spacing:.12em; text-transform:uppercase; }
++.dr-ref { margin:0 0 22px; text-align:center; font-size:12px; color:#444; }
++.dr-body p { margin:0 0 14px; text-align:justify; }
++.dr-sign { margin-top:56px; width:260px; margin-left:auto; text-align:center; }
++.dr-sign span { display:block; border-top:1px solid #111; padding-top:4px; }
++.dr-valid { margin:34px 0 0; padding-top:10px; border-top:1px dashed #999; font-size:11px; color:#555; text-align:center; }
++@media print {
++  #root { display:none !important; }
++  .dr-sheet-wrap { position:static; padding:0; background:#fff; overflow:visible; }
++  .dr-bar { display:none; }
++  .dr-sheet { width:auto; margin:0; padding:0; box-shadow:none; }
++}
++`;
++
++function Modal({ title, intro, onClose, children }) {
++  const box = useRef(null);
++  useEffect(() => {
++    const before = document.activeElement;
++    box.current?.querySelector("input, select, textarea, button")?.focus();
++    const onKey = (event) => event.key === "Escape" && onClose();
++    window.addEventListener("keydown", onKey);
++    return () => { window.removeEventListener("keydown", onKey); before?.focus?.(); };
++  }, [onClose]);
++  return createPortal(
++    <div className="dr-overlay" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
++      <style>{css}</style>
++      <section className="dr-modal" role="dialog" aria-modal="true" aria-label={title} ref={box}>
++        <h2>{title}</h2>
++        {intro && <p className="dr-hint">{intro}</p>}
++        {children}
++      </section>
++    </div>,
++    document.body,
++  );
++}
++
++export function DocumentSheet({ doc, onClose }) {
++  const isExcuse = doc.type === "excuse";
++  const role = doc.handledRole === "doctor" ? "Clinic Doctor" : "Clinic Nurse";
++  return createPortal(
++    <div className="dr-sheet-wrap" role="dialog" aria-modal="true" aria-label={`${doc.typeLabel} ${doc.reference}`}>
++      <style>{css}</style>
++      <div className="dr-bar">
++        <button type="button" className="dr-btn" onClick={() => window.print()}>Print</button>
++        <button type="button" className="dr-btn ghost" onClick={onClose}>Close</button>
++      </div>
++      <article className="dr-sheet">
++        <header className="dr-letterhead">
++          <img src={ctuLogo} alt="" />
++          <div>
++            <small>Republic of the Philippines</small>
++            <strong>CEBU TECHNOLOGICAL UNIVERSITY</strong>
++            <small>ARGAO CAMPUS</small>
++            <small>Medical Clinic</small>
++          </div>
++        </header>
++        <h1 className="dr-title">{doc.typeLabel}</h1>
++        <p className="dr-ref">Reference {doc.reference} · Issued {issuedDay(doc.handledAt)}</p>
++        <div className="dr-body">
++          {isExcuse ? (
++            <>
++              <p>To whom it may concern:</p>
++              <p>This is to certify that <b>{doc.patientName}</b> (ID No. {doc.patientId}) is excused from class or work
++                {" "}on <b>{niceRange(doc.issueFrom, doc.issueTo)}</b> by the CTU Argao Campus Medical Clinic.</p>
++            </>
++          ) : (
++            <>
++              <p>To: <b>{doc.referredTo}</b></p>
++              <p>This letter refers <b>{doc.patientName}</b> (ID No. {doc.patientId}) of Cebu Technological University,
++                {" "}Argao Campus, for further evaluation and management.</p>
++            </>
++          )}
++          {doc.remarks && <p><b>Remarks:</b> {doc.remarks}</p>}
++          {isExcuse && <p>This slip was issued upon the patient's request and is for school or work purposes only.</p>}
++        </div>
++        <div className="dr-sign"><span><b>{doc.handledBy}</b><br />{role}</span></div>
++        <p className="dr-valid">Valid only with the official stamp and signature of the CTU Argao Campus Medical Clinic.</p>
++      </article>
++    </div>,
++    document.body,
++  );
++}
++
++function Details({ item, forStaff }) {
++  return (
++    <>
++      {forStaff && <p className="dr-line"><b>{item.patientName}</b> · ID {item.patientId}</p>}
++      {item.type === "excuse" && item.absentFrom && (
++        <p className="dr-line"><b>Absent:</b> {niceRange(item.absentFrom, item.absentTo)}</p>
++      )}
++      {item.reason !== undefined && <p className="dr-line"><b>Reason:</b> {item.reason}</p>}
++      {item.status === "issued" && item.type === "excuse" && (
++        <p className="dr-line"><b>Excused:</b> {niceRange(item.issueFrom, item.issueTo)}</p>
++      )}
++      {item.status === "issued" && item.type === "referral" && <p className="dr-line"><b>Referred to:</b> {item.referredTo}</p>}
++      {item.remarks && item.status === "issued" && <p className="dr-line"><b>Remarks:</b> {item.remarks}</p>}
++      {item.message && (
++        <p className="dr-note"><b>{item.status === "declined" ? "Reason from the clinic" : "Message from the clinic"}:</b> {item.message}</p>
++      )}
++    </>
++  );
++}
++
++// ------------------------------------------------------------------ patient
++export function PatientDocumentRequests({ token }) {
++  const { data, error, reload } = useApi(token, "me/document-requests");
++  const [open, setOpen] = useState(false);
++  const [type, setType] = useState("excuse");
++  const [problem, setProblem] = useState("");
++  const [busy, setBusy] = useState(false);
++  const [sheet, setSheet] = useState(null);
++  const requests = data?.requests || [];
++  const hasPending = (kind) => requests.some((r) => r.type === kind && r.status === "pending");
++
++  const submit = async (event) => {
++    event.preventDefault();
++    const values = new FormData(event.currentTarget);
++    const body = {
++      type,
++      reason: String(values.get("reason") || "").trim(),
++      absentFrom: String(values.get("absentFrom") || ""),
++      absentTo: String(values.get("absentTo") || values.get("absentFrom") || ""),
++    };
++    if (body.reason.length < 5) { setProblem("Please write a short reason (at least 5 letters)."); return; }
++    if (type === "excuse" && !body.absentFrom) { setProblem("Choose the date you were absent."); return; }
++    const yes = await confirmAction({
++      title: `Send this ${TYPES[type].toLowerCase()} request?`,
++      message: "The clinic will review it. You can cancel it while it is still pending.",
++      confirmLabel: "Yes, send request",
++    });
++    if (!yes) return;
++    setBusy(true); setProblem("");
++    try {
++      await sendJson(token, "me/document-requests", "POST", body);
++      setOpen(false); reload();
++    } catch (failure) {
++      setProblem(failure.message);
++    } finally { setBusy(false); }
++  };
++
++  const cancel = async (item) => {
++    const yes = await confirmAction({
++      title: "Cancel this request?", message: `Your ${TYPES[item.type].toLowerCase()} request will be withdrawn.`,
++      confirmLabel: "Yes, cancel request", cancelLabel: "Keep it", tone: "danger",
++    });
++    if (!yes) return;
++    try { await sendJson(token, `me/document-requests/${item.id}/cancel`, "POST"); reload(); }
++    catch (failure) { setProblem(failure.message); }
++  };
++
++  return (
++    <div className="dr-patient">
++      <style>{css}</style>
++      <div className="dr-head">
++        <h3>Document requests</h3>
++        {!open && (
++          <button type="button" className="dr-btn" disabled={hasPending("excuse") && hasPending("referral")}
++            onClick={() => { setType(hasPending("excuse") ? "referral" : "excuse"); setOpen(true); setProblem(""); }}>
++            Request a document
++          </button>
++        )}
++      </div>
++      {error && <p className="dr-err" role="alert">{error}</p>}
++
++      {open && (
++        <form className="dr-form" onSubmit={submit} noValidate>
++          <label>Document
++            <select value={type} onChange={(event) => { setType(event.target.value); setProblem(""); }}>
++              <option value="excuse" disabled={hasPending("excuse")}>Excuse slip{hasPending("excuse") ? " (already pending)" : ""}</option>
++              <option value="referral" disabled={hasPending("referral")}>Referral letter{hasPending("referral") ? " (already pending)" : ""}</option>
++            </select>
++          </label>
++          {type === "excuse" && (
++            <div className="dr-row">
++              <label>First day absent<input type="date" name="absentFrom" defaultValue={today()} /></label>
++              <label>Last day absent<input type="date" name="absentTo" defaultValue={today()} /></label>
++            </div>
++          )}
++          <label>Reason
++            <textarea name="reason" maxLength={500} placeholder={type === "excuse" ? "Example: I had a fever and could not attend class." : "Example: My cough is not getting better and I need further tests."} />
++            <span className="dr-hint">Only the clinic staff who answer your request can read this.</span>
++          </label>
++          {type === "referral" && <p className="dr-hint">A referral letter is a doctor's decision. The doctor may ask you to come to the clinic first.</p>}
++          {problem && <p className="dr-err" role="alert">{problem}</p>}
++          <div className="dr-modal-actions">
++            <button type="button" className="dr-btn ghost" onClick={() => setOpen(false)}>Cancel</button>
++            <button type="submit" className="dr-btn" disabled={busy}>Send request</button>
++          </div>
++        </form>
++      )}
++      {!open && problem && <p className="dr-err" role="alert">{problem}</p>}
++
++      {requests.length === 0 ? (
++        <p className="dr-hint">You haven't requested any document yet. You can ask for an excuse slip or a referral letter.</p>
++      ) : (
++        <ul className="dr-list">
++          {requests.map((item) => (
++            <li key={item.id} className="dr-item">
++              <div className="dr-top">
++                <strong>{item.typeLabel}</strong>
++                <span><span className={`dr-chip ${item.status}`}>{STATUS[item.status]}</span> <small>{stamp(item.requestedAt)}</small></span>
++              </div>
++              <Details item={item} />
++              <div className="dr-actions">
++                {item.status === "pending" && <button type="button" className="dr-btn red small" onClick={() => cancel(item)}>Cancel request</button>}
++                {item.status === "issued" && <button type="button" className="dr-btn small" onClick={() => setSheet(item)}>View and print</button>}
++              </div>
++            </li>
++          ))}
++        </ul>
++      )}
++      {sheet && <DocumentSheet doc={sheet} onClose={() => setSheet(null)} />}
++    </div>
++  );
++}
++
++// -------------------------------------------------------------------- staff
++function ActionForm({ token, item, mode, onDone, onClose }) {
++  const [problem, setProblem] = useState("");
++  const [busy, setBusy] = useState(false);
++  const declining = mode === "decline";
++
++  const submit = async (event) => {
++    event.preventDefault();
++    const values = Object.fromEntries(new FormData(event.currentTarget));
++    const body = declining
++      ? { message: String(values.message || "").trim() }
++      : {
++          issueFrom: values.issueFrom || "", issueTo: values.issueTo || values.issueFrom || "",
++          referredTo: String(values.referredTo || "").trim(), remarks: String(values.remarks || "").trim(),
++          message: String(values.message || "").trim(),
++        };
++    if (declining && body.message.length < 3) { setProblem("Write a short reason so the patient knows why."); return; }
++    if (!declining && item.type === "referral" && body.referredTo.length < 2) { setProblem("Write where the patient is referred to."); return; }
++    if (!declining && item.type === "excuse" && !body.issueFrom) { setProblem("Choose the first day to excuse."); return; }
++    const yes = await confirmAction(declining
++      ? { title: "Decline this request?", message: `${item.patientName} will see your reason.`, confirmLabel: "Yes, decline", tone: "danger" }
++      : { title: `Issue this ${TYPES[item.type].toLowerCase()}?`, message: `${item.patientName} will be able to view and print it right away.`, confirmLabel: "Yes, issue it" });
++    if (!yes) return;
++    setBusy(true); setProblem("");
++    try {
++      await sendJson(token, `document-requests/${item.id}/${declining ? "decline" : "issue"}`, "POST", body);
++      onDone(declining ? "Request declined." : `${TYPES[item.type]} issued.`);
++    } catch (failure) {
++      setProblem(failure.message);
++    } finally { setBusy(false); }
++  };
++
++  return (
++    <Modal title={declining ? "Decline request" : `Issue ${TYPES[item.type].toLowerCase()}`} onClose={onClose}
++      intro={`${item.patientName} · ID ${item.patientId}`}>
++      <form className="dr-form" onSubmit={submit} noValidate>
++        <p className="dr-line"><b>Patient's reason:</b> {item.reason}</p>
++        {!declining && item.type === "excuse" && (
++          <div className="dr-row">
++            <label>Excused from<input type="date" name="issueFrom" defaultValue={item.absentFrom || today()} /></label>
++            <label>Excused until<input type="date" name="issueTo" defaultValue={item.absentTo || item.absentFrom || today()} /></label>
++          </div>
++        )}
++        {!declining && item.type === "referral" && (
++          <label>Referred to<input name="referredTo" maxLength={150} placeholder="Hospital, clinic or specialist" /></label>
++        )}
++        {!declining && <label>Remarks on the document (optional)<textarea name="remarks" maxLength={500} /></label>}
++        <label>{declining ? "Reason for declining (required)" : "Message to the patient (optional)"}
++          <textarea name="message" maxLength={500} placeholder={declining ? "Example: Please come to the clinic first so we can assess you." : "Example: Please bring your ID when you pick up the stamped copy."} />
++        </label>
++        {problem && <p className="dr-err" role="alert">{problem}</p>}
++        <div className="dr-modal-actions">
++          <button type="button" className="dr-btn ghost" onClick={onClose}>Back</button>
++          <button type="submit" className={declining ? "dr-btn red" : "dr-btn"} disabled={busy}>{declining ? "Decline" : "Issue document"}</button>
++        </div>
++      </form>
++    </Modal>
++  );
++}
++
++// Number of pending requests, for the badge on the staff tab. Reads again every 15 seconds.
++export function usePendingRequests(token) {
++  const { data, reload } = useApi(token, "document-requests", { every: 15000 });
++  // The Requests screen announces when it answered something, so the badge updates at once.
++  useEffect(() => {
++    window.addEventListener("document-requests-changed", reload);
++    return () => window.removeEventListener("document-requests-changed", reload);
++  }, [reload]);
++  return (data?.requests || []).filter((r) => r.status === "pending").length;
++}
++
++export function StaffRequestsPanel({ token, role }) {
++  const { data, error, reload } = useApi(token, "document-requests", { every: 15000 });
++  const [filter, setFilter] = useState("pending");
++  const [action, setAction] = useState(null); // { item, mode }
++  const [sheet, setSheet] = useState(null);
++  const [notice, setNotice] = useState("");
++  const all = data?.requests || [];
++  const shown = all.filter((r) => (filter === "pending" ? r.status === "pending" : r.status !== "pending"));
++  const pending = all.filter((r) => r.status === "pending").length;
++
++  return (
++    <section className="ad-view ad-card ad-panel" key="requests">
++      <style>{css}</style>
++      <div className="ad-heading">
++        <div><p className="ad-kicker">Patients ask, you answer</p><h1>Document requests</h1></div>
++      </div>
++      <p className="ad-muted">
++        {role === "doctor" ? "Excuse slips and referral letters." : "Excuse slips. Referral letters are answered by the doctor."} The patient's reason is private to you.
++      </p>
++      {error && <p className="ad-error" role="alert">{error}</p>}
++      {notice && <p className="dr-note" role="status">{notice}</p>}
++      <div className="dr-tabs" role="group" aria-label="Show">
++        <button type="button" aria-pressed={filter === "pending"} onClick={() => setFilter("pending")}>Pending ({pending})</button>
++        <button type="button" aria-pressed={filter === "handled"} onClick={() => setFilter("handled")}>Answered</button>
++      </div>
++      {shown.length === 0 ? (
++        <Empty icon="file">{filter === "pending" ? "No pending requests. New ones from patients will appear here." : "Nothing answered yet."}</Empty>
++      ) : (
++        <ul className="dr-list">
++          {shown.map((item) => (
++            <li key={item.id} className="dr-item">
++              <div className="dr-top">
++                <strong>{item.typeLabel} <small>{item.reference}</small></strong>
++                <span><span className={`dr-chip ${item.status}`}>{STATUS[item.status]}</span> <small>{stamp(item.requestedAt)}</small></span>
++              </div>
++              <Details item={item} forStaff />
++              {item.type === "referral" && item.status === "pending" && !item.hasVisit && (
++                <p className="dr-warn">No clinic visit on record for this patient. You may ask them to come in for an assessment first.</p>
++              )}
++              {item.status !== "pending" && item.handledBy && <p className="dr-hint">Handled by {item.handledBy} · {stamp(item.handledAt)}</p>}
++              <div className="dr-actions">
++                {item.status === "pending" && (
++                  <>
++                    <button type="button" className="dr-btn small" onClick={() => setAction({ item, mode: "issue" })}>Issue</button>
++                    <button type="button" className="dr-btn red small" onClick={() => setAction({ item, mode: "decline" })}>Decline</button>
++                  </>
++                )}
++                {item.status === "issued" && <button type="button" className="dr-btn ghost small" onClick={() => setSheet(item)}>View and print</button>}
++              </div>
++            </li>
++          ))}
++        </ul>
++      )}
++      {action && (
++        <ActionForm token={token} item={action.item} mode={action.mode} onClose={() => setAction(null)}
++          onDone={(text) => { setNotice(text); setAction(null); reload(); window.dispatchEvent(new Event("document-requests-changed")); }} />
++      )}
++      {sheet && <DocumentSheet doc={sheet} onClose={() => setSheet(null)} />}
++    </section>
++  );
++}
++
++// ---------------------------------------------------------------- secretary
++export function IssuedDocumentsPanel({ token }) {
++  const { data, error } = useApi(token, "document-requests/issued", { every: 20000 });
++  const [sheet, setSheet] = useState(null);
++  const [query, setQuery] = useState("");
++  const all = data?.requests || [];
++  const q = query.trim().toLowerCase();
++  const shown = all.filter((d) => !q || `${d.patientName} ${d.patientId} ${d.reference}`.toLowerCase().includes(q));
++
++  return (
++    <section className="ad-view ad-card ad-panel" key="issued-documents">
++      <style>{css}</style>
++      <div className="ad-heading">
++        <div><p className="ad-kicker">Counter service</p><h1>Issued documents</h1></div>
++      </div>
++      <p className="ad-muted">Documents already signed off by the nurse or doctor. Print one when the patient comes to the counter.</p>
++      {error && <p className="ad-error" role="alert">{error}</p>}
++      <div className="dr-form" style={{ marginTop: 12 }}>
++        <label>Find a patient or reference
++          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, ID number or DOC-00012" />
++        </label>
++      </div>
++      {shown.length === 0 ? (
++        <Empty icon="file">{all.length === 0 ? "No documents have been issued yet." : "No document matches your search."}</Empty>
++      ) : (
++        <ul className="dr-list">
++          {shown.map((item) => (
++            <li key={item.id} className="dr-item">
++              <div className="dr-top">
++                <strong>{item.typeLabel} <small>{item.reference}</small></strong>
++                <small>Issued {stamp(item.handledAt)} by {item.handledBy}</small>
++              </div>
++              <Details item={item} forStaff />
++              <div className="dr-actions"><button type="button" className="dr-btn small" onClick={() => setSheet(item)}>View and print</button></div>
++            </li>
++          ))}
++        </ul>
++      )}
++      {sheet && <DocumentSheet doc={sheet} onClose={() => setSheet(null)} />}
++    </section>
++  );
++}
+diff --git a/src/components/MyResults.jsx b/src/components/MyResults.jsx
+index d23940e..d8e3a4b 100644
+--- a/src/components/MyResults.jsx
++++ b/src/components/MyResults.jsx
+@@ -1,4 +1,5 @@
+ import { useState } from "react";
++import { PatientDocumentRequests } from "./DocumentRequestViews";
+ 
+ /* "My Results", shown inside View Profile. Patients can only read it.
+ 
+@@ -134,7 +135,7 @@ function Visit({ visit, open, onToggle, index }) {
+   );
+ }
+ 
+-export default function MyResults({ visits = [], error = "", onBook }) {
++export default function MyResults({ visits = [], error = "", onBook, token }) {
+   const [tab, setTab] = useState("history");
+   const [openId, setOpenId] = useState(null);
+ 
+@@ -262,7 +263,8 @@ export default function MyResults({ visits = [], error = "", onBook }) {
+ 
+         {tab === "documents" && (
+           <div className="mr-card">
+-            {documents.length === 0 ? (
++            {token && <PatientDocumentRequests token={token} />}
++            {documents.length === 0 && token ? null : documents.length === 0 ? (
+               <Empty icon="file" title="No documents yet"
+                 text="Papers issued to you by the clinic will be kept here.">
+                 <div className="mr-kinds"><span>Referrals</span><span>Medical certificates</span></div>
+diff --git a/src/components/NurseDashboard.jsx b/src/components/NurseDashboard.jsx
+index c9b285f..c6689e2 100644
+--- a/src/components/NurseDashboard.jsx
++++ b/src/components/NurseDashboard.jsx
+@@ -7,6 +7,7 @@ import {
+ import { confirmAction } from "./ConfirmDialog";
+ import { sendJson, useApi } from "./clinicApi";
+ import { DispenseView } from "./InventoryViews";
++import { StaffRequestsPanel, usePendingRequests } from "./DocumentRequestViews";
+ 
+ /* Nurse: initial checkups. Receives patients from the secretary, records vital
+    signs, and sends them on to the doctor. No admin settings or staff tools. */
+@@ -16,6 +17,7 @@ const TABS = [
+   { key: "queue", label: "Queue", icon: "queue" },
+   { key: "documents", label: "Checkups", icon: "heart" },
+   { key: "dispense", label: "Dispense", icon: "pill" },
++  { key: "requests", label: "Requests", icon: "document" },
+ ];
+ const STAGE_KEYS = ["Check-In", "With Nurse", "With Doctor"];
+ const CHECKUP = "Initial checkup";
+@@ -27,6 +29,7 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
+   const [filter, setFilter] = useState("All");
+   const rx = useApi(accessToken, "prescriptions/today", { every: 8000 });
+   const [givingId, setGivingId] = useState(null);
++  const pendingRequests = usePendingRequests(accessToken);
+ 
+   const { patients, documents } = data;
+   const mine = patients.filter((p) => p.assigned === "With Nurse");
+@@ -157,7 +160,7 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
+   const needsVitals = first && !checkupOf(first);
+ 
+   return (
+-    <StaffShell user={currentUser} roleLabel="Nurse" tabs={TABS} view={view} onView={goTo} onLogout={onLogout}
++    <StaffShell user={currentUser} roleLabel="Nurse" tabs={TABS.map((t) => (t.key === "requests" ? { ...t, badge: pendingRequests } : t))} view={view} onView={goTo} onLogout={onLogout}
+       modal={modalBody()} modalLabel={modal ? modalNames[modal.type] : ""} onCloseModal={close} toast={toast} notice={queue.error}>
+ 
+       {view === "dashboard" && (
+@@ -212,6 +215,8 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
+           emptyText="The queue is empty. The secretary registers patients." />
+       )}
+ 
++      {view === "requests" && <StaffRequestsPanel token={accessToken} role="nurse" />}
++
+       {view === "dispense" && (
+         <DispenseView prescriptions={rx.data?.prescriptions || []} error={rx.error} onGive={give} busyId={givingId} />
+       )}
+diff --git a/src/components/SecretaryDashboard.jsx b/src/components/SecretaryDashboard.jsx
+index 38eeea5..38fe8f3 100644
+--- a/src/components/SecretaryDashboard.jsx
++++ b/src/components/SecretaryDashboard.jsx
+@@ -3,6 +3,7 @@ import { BookingModal, BookingsPanel, TodayBookingsCard } from "./BookingsPanel"
+ import { useBookings } from "./bookingsApi";
+ import { confirmAction } from "./ConfirmDialog";
+ import { ExamSchedulePanel } from "./ExamScheduleViews";
++import { IssuedDocumentsPanel } from "./DocumentRequestViews";
+ import {
+   ActivityCard, FormEnd, Hero, HoursCard, MiniList, PATIENT_TYPES, PatientHeader, QuickActions, QueueView,
+   StaffShell, StatCards, SuccessBody, toMinutes, useModal, useStaffTools,
+@@ -16,6 +17,7 @@ const TABS = [
+   { key: "bookings", label: "Bookings", icon: "document" },
+   { key: "queue", label: "Queue", icon: "queue" },
+   { key: "exam", label: "Exams", icon: "calendar" },
++  { key: "documents", label: "Documents", icon: "file" },
+ ];
+ 
+ export default function SecretaryDashboard({ currentUser, onLogout, accessToken }) {
+@@ -296,6 +298,8 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken
+ 
+       {view === "exam" && <ExamSchedulePanel token={accessToken} />}
+ 
++      {view === "documents" && <IssuedDocumentsPanel token={accessToken} />}
++
+       {view === "queue" && (
+         <QueueView patients={patients} filter={filter} onFilter={setFilter} button={addButton}
+           onOpen={(patient) => open("patientInfo", patient)} actionFor={actionFor}
+diff --git a/src/components/StaffShared.jsx b/src/components/StaffShared.jsx
+index 1004dfd..b8b6463 100644
+--- a/src/components/StaffShared.jsx
++++ b/src/components/StaffShared.jsx
+@@ -291,6 +291,7 @@ export function StaffShell({ user, roleLabel, tabs, view, onView, onLogout, moda
+             {tabs.map((tab) => (
+               <button key={tab.key} type="button" aria-current={view === tab.key ? "page" : undefined} onClick={() => onView(tab.key)}>
+                 <Icon name={tab.icon} /><span>{tab.label}</span>
++                {tab.badge > 0 && <b className="ad-tab-badge" aria-label={`${tab.badge} pending`}>{tab.badge}</b>}
+               </button>
+             ))}
+           </nav>
+@@ -736,6 +737,7 @@ body { margin: 0; }
+ .ad .ad-tabs button { position:relative; white-space:nowrap; display:flex; align-items:center; justify-content:center; gap:7px; padding:7px 0; border:0; border-radius:30px; background:none; color:var(--navy); font-size:.82rem; font-weight:600; transition:color .25s; }
+ .ad .ad-tabs button[aria-current] { color:#fff; }
+ .ad-tabs svg { width:17px; height:17px; }
++.ad .ad-tab-badge { display:inline-grid; place-items:center; min-width:18px; height:18px; padding:0 5px; border-radius:9px; background:#e8a400; color:#3b2a00; font-size:.68rem; font-weight:700; line-height:1; }
+ .ad-user { flex:none; display:flex; align-items:center; gap:10px; white-space:nowrap; }
+ .ad-user > div { display:flex; flex-direction:column; line-height:1.35; }
+ .ad-user strong { color:var(--navy); font-size:.85rem; white-space:nowrap; }
+diff --git a/src/components/ViewProfile.jsx b/src/components/ViewProfile.jsx
+index 5ef531f..e381d81 100644
+--- a/src/components/ViewProfile.jsx
++++ b/src/components/ViewProfile.jsx
+@@ -556,7 +556,7 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile,
+                   <button type="button" className="vp-btn line" onClick={() => setView("profile")}>Continue editing</button>
+                 </div>
+               )}
+-              <MyResults visits={results.visits} error={results.error}
++              <MyResults token={accessToken} visits={results.visits} error={results.error}
+                 onBook={onBook && (() => leave(() => onBook("consultation")))} />
+             </div>
+           ) : (

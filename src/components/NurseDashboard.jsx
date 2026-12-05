@@ -7,6 +7,7 @@ import {
 import { confirmAction } from "./ConfirmDialog";
 import { sendJson, useApi } from "./clinicApi";
 import { DispenseView } from "./InventoryViews";
+import { StaffRequestsPanel, usePendingRequests } from "./DocumentRequestViews";
 
 /* Nurse: initial checkups. Receives patients from the secretary, records vital
    signs, and sends them on to the doctor. No admin settings or staff tools. */
@@ -16,6 +17,7 @@ const TABS = [
   { key: "queue", label: "Queue", icon: "queue" },
   { key: "documents", label: "Checkups", icon: "heart" },
   { key: "dispense", label: "Dispense", icon: "pill" },
+  { key: "requests", label: "Requests", icon: "document" },
 ];
 const STAGE_KEYS = ["Check-In", "With Nurse", "With Doctor"];
 const CHECKUP = "Initial checkup";
@@ -27,6 +29,7 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
   const [filter, setFilter] = useState("All");
   const rx = useApi(accessToken, "prescriptions/today", { every: 8000 });
   const [givingId, setGivingId] = useState(null);
+  const pendingRequests = usePendingRequests(accessToken);
 
   const { patients, documents } = data;
   const mine = patients.filter((p) => p.assigned === "With Nurse");
@@ -157,7 +160,7 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
   const needsVitals = first && !checkupOf(first);
 
   return (
-    <StaffShell user={currentUser} roleLabel="Nurse" tabs={TABS} view={view} onView={goTo} onLogout={onLogout}
+    <StaffShell user={currentUser} roleLabel="Nurse" tabs={TABS.map((t) => (t.key === "requests" ? { ...t, badge: pendingRequests } : t))} view={view} onView={goTo} onLogout={onLogout}
       modal={modalBody()} modalLabel={modal ? modalNames[modal.type] : ""} onCloseModal={close} toast={toast} notice={queue.error}>
 
       {view === "dashboard" && (
@@ -211,6 +214,8 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
           stageKeys={STAGE_KEYS} onOpen={(patient) => open("patientInfo", patient)} actionFor={actionFor} flagsFor={flagsFor}
           emptyText="The queue is empty. The secretary registers patients." />
       )}
+
+      {view === "requests" && <StaffRequestsPanel token={accessToken} role="nurse" />}
 
       {view === "dispense" && (
         <DispenseView prescriptions={rx.data?.prescriptions || []} error={rx.error} onGive={give} busyId={givingId} />

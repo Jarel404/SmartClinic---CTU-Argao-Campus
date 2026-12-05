@@ -10,7 +10,7 @@ from fastapi import HTTPException
 
 from datetime import datetime, timezone
 
-from app.repositories import account_repository, booking_repository, clinic_repository, exam_schedule_repository, hours_repository, session_repository
+from app.repositories import account_repository, booking_repository, clinic_repository, document_repository, exam_schedule_repository, hours_repository, session_repository
 import app.repositories as _repositories
 
 def _utcnow():
@@ -408,6 +408,61 @@ def fake_database(monkeypatch):
     monkeypatch.setattr(exam_schedule_repository, "create_schedule", exam_create)
     monkeypatch.setattr(exam_schedule_repository, "update_schedule", exam_update)
     monkeypatch.setattr(exam_schedule_repository, "delete_schedule", exam_delete)
+
+    # -------------------------------------------------------- document requests
+    doc_rows: list[dict] = []
+    doc_next = [1]
+
+    def doc_account(id_number):
+        return accounts[id_number.strip().casefold()]
+
+    def doc_view(row):
+        view = dict(row)
+        view["has_visit"] = any(p["id_number"] and p["id_number"].lower() == row["id_number"].lower()
+                                and any(v["patient_id"] == p["patient_id"] for v in visits) for p in patients)
+        return view
+
+    def doc_create(id_number, doc_type, reason, absent_from, absent_to):
+        account = doc_account(id_number)
+        doc_rows.append({
+            "id": doc_next[0], "id_number": account["id_number"], "patient_name": account["full_name"],
+            "type": doc_type, "reason": reason, "absent_from": absent_from, "absent_to": absent_to,
+            "status": "pending", "handled_by": None, "handled_role": None, "response": "",
+            "issue_from": None, "issue_to": None, "referred_to": "", "remarks": "",
+            "created_at": _utcnow(), "handled_at": None,
+        })
+        doc_next[0] += 1
+        return doc_rows[-1]["id"]
+
+    def doc_resolve(request_id, status, handler_id_number, response, issue_from, issue_to, referred_to, remarks):
+        row = next((r for r in doc_rows if r["id"] == request_id), None)
+        if not row or row["status"] != "pending":
+            return False
+        handler = doc_account(handler_id_number)
+        row.update(status=status, handled_by=handler["full_name"], handled_role=handler["role"],
+                   response=response or "", issue_from=issue_from, issue_to=issue_to,
+                   referred_to=referred_to or "", remarks=remarks or "", handled_at=_utcnow())
+        return True
+
+    def doc_cancel(request_id, id_number):
+        row = next((r for r in doc_rows if r["id"] == request_id), None)
+        if not row or row["status"] != "pending" or row["id_number"].lower() != id_number.lower():
+            return False
+        row.update(status="cancelled", handled_at=_utcnow())
+        return True
+
+    def doc_for_staff(types, status=None):
+        rows = [r for r in reversed(doc_rows) if r["type"] in types and (status is None or r["status"] == status)]
+        return [doc_view(r) for r in rows]
+
+    monkeypatch.setattr(document_repository, "get_request", lambda rid: next((doc_view(r) for r in doc_rows if r["id"] == rid), None))
+    monkeypatch.setattr(document_repository, "create_request", doc_create)
+    monkeypatch.setattr(document_repository, "has_pending", lambda idn, t: any(
+        r["id_number"].lower() == idn.lower() and r["type"] == t and r["status"] == "pending" for r in doc_rows))
+    monkeypatch.setattr(document_repository, "list_for_patient", lambda idn: [doc_view(r) for r in reversed(doc_rows) if r["id_number"].lower() == idn.lower()])
+    monkeypatch.setattr(document_repository, "list_for_staff", doc_for_staff)
+    monkeypatch.setattr(document_repository, "resolve", doc_resolve)
+    monkeypatch.setattr(document_repository, "cancel", doc_cancel)
 
 
 # ---------------------------------------------------------------------------

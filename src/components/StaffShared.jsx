@@ -291,6 +291,7 @@ export function StaffShell({ user, roleLabel, tabs, view, onView, onLogout, moda
             {tabs.map((tab) => (
               <button key={tab.key} type="button" aria-current={view === tab.key ? "page" : undefined} onClick={() => onView(tab.key)}>
                 <Icon name={tab.icon} /><span>{tab.label}</span>
+                {tab.badge > 0 && <b className="ad-tab-badge" aria-label={`${tab.badge} pending`}>{tab.badge}</b>}
               </button>
             ))}
           </nav>
@@ -736,6 +737,7 @@ body { margin: 0; }
 .ad .ad-tabs button { position:relative; white-space:nowrap; display:flex; align-items:center; justify-content:center; gap:7px; padding:7px 0; border:0; border-radius:30px; background:none; color:var(--navy); font-size:.82rem; font-weight:600; transition:color .25s; }
 .ad .ad-tabs button[aria-current] { color:#fff; }
 .ad-tabs svg { width:17px; height:17px; }
+.ad .ad-tab-badge { display:inline-grid; place-items:center; min-width:18px; height:18px; padding:0 5px; border-radius:9px; background:#e8a400; color:#3b2a00; font-size:.68rem; font-weight:700; line-height:1; }
 .ad-user { flex:none; display:flex; align-items:center; gap:10px; white-space:nowrap; }
 .ad-user > div { display:flex; flex-direction:column; line-height:1.35; }
 .ad-user strong { color:var(--navy); font-size:.85rem; white-space:nowrap; }
