@@ -437,7 +437,7 @@ body { margin: 0; }
 #root { width: 100%; max-width: none; margin: 0; padding: 0; }
 .bk { width: 100%; min-height: 100vh; background: #f3f7fc; color: #1b1d21; text-align: left; font: 400 14px/1.6 'Poppins', system-ui, sans-serif; }
 .bk *, .bk *::before, .bk *::after { box-sizing: border-box; }
-.bk-wrap { width: min(960px, 100% - 24px); margin: 0 auto; padding: 20px 0 40px; }
+.bk-wrap { width: min(1240px, 100% - 32px); margin: 0 auto; padding: 20px 0 40px; }
 .bk h1, .bk h2 { margin: 0 0 6px; color: #0c2d57; font-family: inherit; line-height: 1.3; letter-spacing: normal; }
 .bk h1 { font-size: 1.7rem; }
 .bk h2 { font-size: 1.05rem; }
@@ -500,7 +500,7 @@ body { margin: 0; }
 
 /* ---------- Look and animation ---------- */
 .bk { background: radial-gradient(circle at 10% 0%, #dcebff, transparent 40%), radial-gradient(circle at 95% 25%, #e4f5ff, transparent 35%), #f5f8fd; }
-.bk-wrap { width: min(1040px, 100% - 24px); }
+.bk-wrap { width: min(1240px, 100% - 32px); }
 .bk-head { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-bottom: 16px; animation: bk-up .45s ease backwards; }
 .bk-head h1, .bk-head p { margin: 0; }
 .bk-float { width: 64px; height: 64px; display: grid; place-items: center; border: 1px solid #c7d6ea; border-radius: 20px; background: #fff; color: #0b72e7; box-shadow: 0 8px 20px #0b72e71f; animation: bk-float 3s ease-in-out infinite; }

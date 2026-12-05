@@ -698,30 +698,30 @@ body { margin: 0; }
 .ad button:focus-visible { outline:3px solid var(--gold); outline-offset:2px; }
 .ad small { font-size:.76rem; color:var(--muted); }
 .ad svg { width:22px; height:22px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-.ad-wrap { width:min(1120px, 100% - 32px); margin-inline:auto; }
+.ad-wrap { width:min(1600px, 100% - 48px); margin-inline:auto; }
 .ad-muted { color:var(--muted); font-size:.82rem; }
 .ad-kicker { color:var(--muted); font-size:.72rem; font-weight:600; text-transform:uppercase; letter-spacing:.08em; }
 
 /* Header */
 .ad-nav { position:sticky; top:0; z-index:20; background:#fff; border-bottom:1px solid var(--line); }
 .ad-nav-row { min-height:72px; display:flex; align-items:center; justify-content:space-between; gap:16px; }
-.ad .ad-logo { display:flex; align-items:center; gap:10px; padding:0; border:0; background:none; text-align:left; }
+.ad .ad-logo { flex:none; display:flex; align-items:center; gap:10px; padding:0; border:0; background:none; text-align:left; white-space:nowrap; }
 .ad-logo img { width:52px; height:52px; object-fit:contain; }
 .ad-logo > span { display:flex; flex-direction:column; padding-left:12px; border-left:2px solid var(--line); line-height:1.15; }
 .ad-logo strong { font-size:1.35rem; color:var(--navy); }
 .ad-logo em { color:#d89b00; font-style:normal; }
 .ad .ad-logo small { font-size:.78rem; font-weight:600; color:var(--navy); }
-.ad-tabs { position:relative; display:grid; grid-template-columns:repeat(var(--n, 3), minmax(96px, 150px)); padding:4px; border:1px solid var(--line); border-radius:30px; background:#fff; }
-.ad-tabs i { position:absolute; top:4px; bottom:4px; left:4px; width:150px; border-radius:30px; background:var(--blue); transition:transform .35s cubic-bezier(.4,1.3,.5,1); }
-.ad .ad-tabs button { position:relative; display:flex; align-items:center; justify-content:center; gap:7px; padding:7px 0; border:0; border-radius:30px; background:none; color:var(--navy); font-size:.82rem; font-weight:600; transition:color .25s; }
+.ad-tabs { position:relative; display:grid; grid-template-columns:repeat(var(--n, 3), minmax(100px, 150px)); flex:0 1 auto; min-width:0; padding:4px; border:1px solid var(--line); border-radius:30px; background:#fff; }
+.ad-tabs i { position:absolute; top:4px; bottom:4px; left:4px; width:calc((100% - 8px) / var(--n, 3)); border-radius:30px; background:var(--blue); transition:transform .35s cubic-bezier(.4,1.3,.5,1); }
+.ad .ad-tabs button { position:relative; white-space:nowrap; display:flex; align-items:center; justify-content:center; gap:7px; padding:7px 0; border:0; border-radius:30px; background:none; color:var(--navy); font-size:.82rem; font-weight:600; transition:color .25s; }
 .ad .ad-tabs button[aria-current] { color:#fff; }
 .ad-tabs svg { width:17px; height:17px; }
-.ad-user { display:flex; align-items:center; gap:10px; }
+.ad-user { flex:none; display:flex; align-items:center; gap:10px; white-space:nowrap; }
 .ad-user > div { display:flex; flex-direction:column; line-height:1.35; }
 .ad-user strong { color:var(--navy); font-size:.85rem; }
 .ad-avatar { flex:none; width:40px; height:40px; display:grid; place-items:center; border-radius:50%; background:var(--navy); color:#fff; font-size:.8rem; font-weight:700; }
 .ad-avatar.soft { background:var(--soft); color:var(--blue-text); }
-.ad .ad-logout { padding:6px 14px; border:1px solid #efb2a8; border-radius:8px; background:#fff; color:#b3261e; font-size:.8rem; font-weight:600; }
+.ad .ad-logout { flex:none; white-space:nowrap; padding:6px 14px; border:1px solid #efb2a8; border-radius:8px; background:#fff; color:#b3261e; font-size:.8rem; font-weight:600; }
 .ad .ad-logout:hover { background:#fdf0ee; }
 
 .ad-main { padding:22px 0 32px; }
@@ -821,13 +821,13 @@ body { margin: 0; }
 .ad-row + .ad-row { margin-top:8px; }
 .ad-row:hover { border-color:var(--blue); box-shadow:0 6px 16px #0b72e71a; }
 .ad .ad-row .ad-person { padding:0; border:0; background:none; text-align:left; }
-.ad-status { justify-self:start; display:inline-flex; align-items:center; gap:6px; padding:4px 12px; border:1px solid; border-radius:30px; font-size:.72rem; font-weight:600; }
+.ad-status { white-space:nowrap; justify-self:start; display:inline-flex; align-items:center; gap:6px; padding:4px 12px; border:1px solid; border-radius:30px; font-size:.72rem; font-weight:600; }
 .ad .ad-status svg { width:14px; height:14px; }
 .ad-status.wait { border-color:#edcb75; background:#fff6dc; color:#7a5200; }
 .ad-status.nurse { border-color:#a9cdf6; background:var(--soft); color:#075bb0; }
 .ad-status.doc { border-color:#0c2d57; background:#0c2d57; color:#fff; }
 .ad-status.done { border-color:#9edcb6; background:#e9f8ef; color:#14663a; }
-.ad .ad-next { padding:7px 10px; border:1px solid var(--blue); border-radius:8px; background:#fff; color:var(--blue-text); font-size:.76rem; font-weight:600; transition:background .2s, color .2s; }
+.ad .ad-next { white-space:nowrap; padding:7px 10px; border:1px solid var(--blue); border-radius:8px; background:#fff; color:var(--blue-text); font-size:.76rem; font-weight:600; transition:background .2s, color .2s; }
 .ad .ad-next:hover { background:var(--blue); color:#fff; }
 .ad-next-done { text-align:center; }
 .ad-docs { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:12px; }
@@ -901,7 +901,7 @@ body { margin: 0; }
 @keyframes ad-float { 50% { transform:translateY(-6px); } }
 @keyframes ad-shake { 25% { transform:translateX(-6px); } 75% { transform:translateX(6px); } }
 
-@media (max-width:1200px) {
+@media (max-width:1240px) {
   .ad-nav-row { flex-wrap:wrap; padding:10px 0; }
   .ad-tabs { order:3; width:100%; grid-template-columns:repeat(var(--n, 3), 1fr); }
   .ad-tabs i { width:calc((100% - 8px) / var(--n, 3)); }
@@ -912,6 +912,10 @@ body { margin: 0; }
   .ad-grid { grid-template-columns:minmax(0, 1fr); }
 }
 @media (max-width:620px) {
+  .ad-tabs { grid-template-columns:repeat(auto-fit, minmax(110px, 1fr)); border-radius:22px; }
+  .ad-tabs i { display:none; }
+  .ad .ad-tabs button { min-width:0; }
+  .ad .ad-tabs button[aria-current] { background:var(--blue); }
   .ad-logo img { width:42px; height:42px; }
   .ad-logo strong { font-size:1.1rem; }
   .ad-user > div, .ad-user .ad-avatar { display:none; }

@@ -714,7 +714,7 @@ body { margin: 0; }
 .vp button:disabled { opacity:.5; cursor:not-allowed; }
 .vp button:focus-visible { outline:3px solid var(--gold); outline-offset:2px; }
 .vp svg { width:20px; height:20px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-.vp-wrap { width:min(1080px, 100% - 32px); margin-inline:auto; }
+.vp-wrap { width:min(1280px, 100% - 48px); margin-inline:auto; }
 
 .vp .vp-btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:9px 18px; border:1px solid var(--blue); border-radius:10px; background:var(--blue); color:#fff; font-size:.84rem; font-weight:600; transition:transform .2s, box-shadow .2s, background .2s; }
 .vp .vp-btn:not(:disabled):hover { transform:translateY(-2px); box-shadow:0 8px 18px #0b72e733; }

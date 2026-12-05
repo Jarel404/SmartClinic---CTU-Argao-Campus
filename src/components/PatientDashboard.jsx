@@ -297,7 +297,7 @@ body { margin: 0; }
 .lp a { color: var(--blue-text); }
 .lp a:focus-visible, .lp button:focus-visible { outline: 3px solid #f2a900; outline-offset: 2px; }
 .lp button { font-family: inherit; cursor: pointer; }
-.lp .wrap { width: min(1080px, 100% - 32px); margin-inline: auto; }
+.lp .wrap { width: min(1280px, 100% - 48px); margin-inline: auto; }
 .lp .muted, .lp .lead { color: var(--muted); }
 .lp [id] { scroll-margin-top: 84px; }
 

@@ -47,7 +47,7 @@ export default function CampusFooter() {
 
 const css = `
 .lp footer.cf { padding: 24px 16px; background: #fff; color: #333; border-top: 1px solid #dde6f1; font-family: Arial, Helvetica, sans-serif; }
-.lp .cf-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "left text right"; align-items: center; gap: 24px; max-width: 1100px; margin: 0 auto; }
+.lp .cf-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "left text right"; align-items: center; gap: 24px; max-width: 1280px; margin: 0 auto; }
 .lp .cf-left { grid-area: left; display: flex; align-items: center; gap: 12px; }
 .lp .cf-right { grid-area: right; display: flex; align-items: center; gap: 10px; }
 .lp .cf-cert { display: flex; flex-direction: column; gap: 10px; margin: 0; font-size: .8rem; line-height: 1.35; white-space: nowrap; }
