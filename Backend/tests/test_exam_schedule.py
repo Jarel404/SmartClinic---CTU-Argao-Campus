@@ -51,3 +51,13 @@ def test_bad_input_and_duplicates_are_refused():
     assert client.post("/api/exam-schedules", json={**IT, "course": "   "}, headers=secretary).status_code == 400
     assert client.post("/api/exam-schedules", json=IT, headers=secretary).status_code == 201
     assert client.post("/api/exam-schedules", json=IT, headers=secretary).status_code == 409
+
+
+def test_physical_exam_cannot_be_booked_online():
+    client = TestClient(app)
+    response = client.post(
+        "/api/bookings",
+        json={"service": "physical", "date": "2030-01-07", "time": "09:00", "name": "Maria Santos", "phone": "09171234567"},
+    )
+    assert response.status_code == 400
+    assert "not booked online" in response.json()["message"]

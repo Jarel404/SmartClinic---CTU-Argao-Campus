@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
+import { ExamScheduleCard } from "./ExamScheduleViews";
 
 const SERVICES = [
   { id: "consultation", icon: "stethoscope", meta: "About 20 minutes", name: "Consultation and Treatment", bring: "School Identification Card and Visitor's Pass." },
   { id: "referral", icon: "referral", meta: "About 15 minutes", name: "Referral", bring: "No requirements needed." },
-  { id: "physical", icon: "exam", meta: "About 15 minutes", name: "Physical Examination", note: "Offered during the enrollment period.",
+  { id: "physical", icon: "exam", meta: "Walk in on your course date", name: "Physical Examination", note: "Offered during the enrollment period.",
     bring: "Your original medical requirements with one photocopy of each page." },
   { id: "emergency", icon: "aid", meta: "No booking needed", name: "Emergency Care" },
 ];
@@ -92,6 +93,7 @@ export default function BookingPage({ serviceId = "consultation", onBack }) {
   const [busy, setBusy] = useState(false);
   const info = SERVICES.find((s) => s.id === service) || SERVICES[0];
   const emergency = info.id === "emergency";
+  const exam = info.id === "physical";
 
   // Reloads availability now, every few seconds, and when the user returns to the tab.
   const [version, setVersion] = useState(0);
@@ -256,6 +258,13 @@ export default function BookingPage({ serviceId = "consultation", onBack }) {
                 <h2>Emergencies don't need a booking</h2>
                 <p>Go straight to the clinic now, or call <a href="tel:+63324858290">(032) 485-8290</a>.</p>
                 <p>If the clinic is closed, go to the nearest hospital or health facility.</p>
+              </section>
+            ) : exam ? (
+              <section className="bk-card">
+                <h2>No online booking for the physical examination</h2>
+                <p>The clinic posts one date for each course. Come on your course's date; no appointment is needed.</p>
+                <ExamScheduleCard />
+                <p><strong>What to bring:</strong> {info.bring}</p>
               </section>
             ) : (
               <>

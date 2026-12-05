@@ -163,6 +163,11 @@ def get_calendar(month: str) -> dict:
     return {"today": _manila_now().date().isoformat(), "days": days}
 
 
+PHYSICAL_NOT_BOOKABLE = (
+    "Physical examinations are not booked online. Come on the date posted for your course."
+)
+
+
 def get_availability(value: str) -> dict:
     _parse_date(value)
     return {**_day_info(value), "slotMinutes": SLOT_MINUTES}
@@ -175,6 +180,8 @@ def create_booking(request: BookingCreate) -> dict:
         raise HTTPException(
             status_code=400, detail="This service can't be booked online."
         )
+    if service is BookingService.physical:
+        raise HTTPException(status_code=400, detail=PHYSICAL_NOT_BOOKABLE)
 
     name = request.name.strip()
     phone = request.phone.strip()
@@ -330,6 +337,8 @@ def update_booking(reference: str, request: BookingUpdate) -> dict:
                 raise HTTPException(
                     status_code=400, detail="This service can't be booked online."
                 )
+            if service is BookingService.physical and booking["service"] != "physical":
+                raise HTTPException(status_code=400, detail=PHYSICAL_NOT_BOOKABLE)
 
         new_date = changes.get("date", booking["date"])
         new_time = changes.get("time", booking["time"])
