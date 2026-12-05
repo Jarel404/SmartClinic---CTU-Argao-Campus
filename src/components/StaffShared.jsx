@@ -370,7 +370,7 @@ export function StatCards({ items, flow }) {
 
 export function QuickActions({ actions }) {
   return (
-    <section className="ad-card" style={{ "--i": 1 }}>
+    <section className="ad-card ad-quick" style={{ "--i": 1 }}>
       <h2>Quick actions</h2>
       <div className="ad-actions">
         {actions.map((action) => (
@@ -385,18 +385,38 @@ export function QuickActions({ actions }) {
   );
 }
 
+const ACTIVITY_STEP = 3;
+
 export function ActivityCard({ activity, index = 3 }) {
+  // Starts with the 3 newest; "Show more" reveals 3 older ones each time.
+  const [shown, setShown] = useState(ACTIVITY_STEP);
+  const visible = activity.slice(0, shown);
+  const left = activity.length - visible.length;
   return (
     <section className="ad-card" style={{ "--i": index }}>
       <h2>Recent activity</h2>
       {activity.length === 0 ? (
         <p className="ad-muted">Actions taken by clinic staff will appear here.</p>
       ) : (
-        <ul className="ad-feed">
-          {activity.map((item) => (
-            <li key={item.key}><span>{item.by ? `${item.by}: ` : ""}{item.text}</span><small>{item.stamp}</small></li>
-          ))}
-        </ul>
+        <>
+          <ul className="ad-feed">
+            {visible.map((item) => (
+              <li key={item.key}><span>{item.by ? `${item.by}: ` : ""}{item.text}</span><small>{item.stamp}</small></li>
+            ))}
+          </ul>
+          {(left > 0 || shown > ACTIVITY_STEP) && (
+            <div className="ad-feed-more">
+              {left > 0 && (
+                <button type="button" className="ad-link" onClick={() => setShown(shown + ACTIVITY_STEP)}>
+                  Show more ({Math.min(left, ACTIVITY_STEP)} of {left} older)
+                </button>
+              )}
+              {shown > ACTIVITY_STEP && (
+                <button type="button" className="ad-link" onClick={() => setShown(ACTIVITY_STEP)}>Show less</button>
+              )}
+            </div>
+          )}
+        </>
       )}
     </section>
   );
@@ -718,7 +738,7 @@ body { margin: 0; }
 .ad-tabs svg { width:17px; height:17px; }
 .ad-user { flex:none; display:flex; align-items:center; gap:10px; white-space:nowrap; }
 .ad-user > div { display:flex; flex-direction:column; line-height:1.35; }
-.ad-user strong { color:var(--navy); font-size:.85rem; }
+.ad-user strong { color:var(--navy); font-size:.85rem; white-space:nowrap; }
 .ad-avatar { flex:none; width:40px; height:40px; display:grid; place-items:center; border-radius:50%; background:var(--navy); color:#fff; font-size:.8rem; font-weight:700; }
 .ad-avatar.soft { background:var(--soft); color:var(--blue-text); }
 .ad .ad-logout { flex:none; white-space:nowrap; padding:6px 14px; border:1px solid #efb2a8; border-radius:8px; background:#fff; color:#b3261e; font-size:.8rem; font-weight:600; }
@@ -772,7 +792,9 @@ body { margin: 0; }
 .ad-card > h2 { margin-bottom:14px; }
 .ad-card-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; }
 .ad .ad-link { padding:0; border:0; background:none; color:var(--blue-text); font-weight:600; font-size:.82rem; }
-.ad-actions { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.ad-quick { grid-column:1 / -1; order:-1; }
+.ad-actions { display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px; }
+.ad-feed-more { display:flex; gap:18px; margin-top:8px; padding-left:14px; }
 .ad .ad-actions button { display:flex; align-items:center; gap:12px; padding:12px; border:1px solid var(--line); border-radius:14px; background:#fff; text-align:left; transition:transform .25s, border-color .25s, box-shadow .25s; }
 .ad .ad-actions button:hover { transform:translateY(-3px); border-color:var(--blue); box-shadow:0 10px 22px #0b72e71f; }
 .ad-actions button:hover .ad-icon { background:var(--blue); color:#fff; }
