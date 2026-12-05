@@ -36,3 +36,35 @@ def test_whole_visit_runs_on_real_sql(sql_db):
     mine = client.get("/api/me/visits", headers=patient).json()["visits"]
     assert mine[0]["diagnosis"] == "Tension headache"
     assert mine[0]["vitals"]["bloodPressure"] == "120/80"
+
+
+PROFILE = {
+    "fullName": "Demo Patient", "email": "patient@smartclinic.local", "phone": "09123456789",
+    "patientType": "Student", "sex": "Female", "birthdate": "2004-05-10", "course": "BSIT",
+    "bloodType": "O+", "allergies": "Seafood", "photoUrl": "",
+}
+
+
+def test_profile_is_saved_in_the_database(sql_db):
+    client = TestClient(app)
+    headers = login(client, "user")
+    saved = client.patch("/api/me/profile", json={**PROFILE, "fullName": "Demo Patient Updated"}, headers=headers)
+    assert saved.status_code == 200, saved.text
+    profile = client.get("/api/me/profile", headers=headers).json()
+    assert (profile["fullName"], profile["course"], profile["bloodType"], profile["birthdate"]) == (
+        "Demo Patient Updated", "BSIT", "O+", "2004-05-10")
+    assert sql_db.execute("SELECT full_name FROM accounts WHERE account_role = 'user'").fetchone()[0] == "Demo Patient Updated"
+    assert sql_db.execute("SELECT COUNT(*) FROM patients").fetchone()[0] == 1
+
+
+def test_profile_works_when_the_secretary_registered_the_patient_first(sql_db):
+    """A walk-in with an ID number is checked in before the person edits their profile."""
+    client = TestClient(app)
+    secretary = login(client, "secretary")
+    add_patient(client, secretary, name="Demo Patient", idNumber="CTU-2026-0001")
+    sql_db.execute("UPDATE patients SET account_id = NULL")  # registered before the website account existed
+    sql_db.commit()
+
+    saved = client.patch("/api/me/profile", json=PROFILE, headers=login(client, "user"))
+    assert saved.status_code == 200, saved.text
+    assert sql_db.execute("SELECT COUNT(*) FROM patients").fetchone()[0] == 1

@@ -188,15 +188,18 @@ def upsert_profile(id_number: str, profile: dict) -> None:
                     department = ?, position = ?, emergency_name = ?, emergency_relationship = ?,
                     emergency_phone = ?, blood_type = ?, priority_category = ?, allergies = ?,
                     current_medications = ?, medical_conditions = ?, photo_url = ?,
+                    account_id = COALESCE(account_id, (SELECT account_id FROM dbo.accounts WHERE LOWER(id_number) = LOWER(?))),
                     updated_at = SYSUTCDATETIME()
                 WHERE account_id = (SELECT account_id FROM dbo.accounts WHERE LOWER(id_number) = LOWER(?))
+                   OR LOWER(id_number) = LOWER(?)
                 """,
                 profile["fullName"], profile["patientType"], profile["phone"], profile["email"],
                 profile["sex"], birthdate, profile["yearLevel"], profile["homeAddress"],
                 profile["course"], profile["section"], profile["department"], profile["position"],
                 profile["emergencyName"], profile["emergencyRelationship"], profile["emergencyPhone"],
                 profile["bloodType"], profile["priorityCategory"], profile["allergies"],
-                profile["medications"], profile["conditions"], profile["photoUrl"], id_number.strip(),
+                profile["medications"], profile["conditions"], profile["photoUrl"],
+                id_number.strip(), id_number.strip(), id_number.strip(),
             )
             if cursor.rowcount == 0:
                 cursor.execute(

@@ -27,7 +27,9 @@ export async function staffRequest(token, path, options = {}) {
     throw new Error("The server is temporarily unavailable. Please try again shortly.");
   }
 
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  // Only reads are resent. Resending a POST/PATCH could save the same thing twice.
+  const attempts = !options.method || options.method.toUpperCase() === "GET" ? 2 : 1;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
     const response = await fetch(`/api/${path}`, {
       ...options,
       headers: {
@@ -50,7 +52,7 @@ export async function staffRequest(token, path, options = {}) {
       error.status = response.status;
       throw error;
     }
-    if (attempt === 0) await new Promise((resolve) => window.setTimeout(resolve, 300));
+    if (attempt < attempts - 1) await new Promise((resolve) => window.setTimeout(resolve, 300));
   }
 
   apiFailureCount += 1;

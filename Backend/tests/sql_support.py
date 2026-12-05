@@ -123,7 +123,7 @@ def create_database() -> sqlite3.Connection:
     database.execute("PRAGMA foreign_keys = ON")
     script = SCHEMA.read_text(encoding="utf-8")
     for block in re.findall(r"CREATE TABLE dbo\.\w+ \(.*?\n    \);", script, re.S):
-        block = block.replace("dbo.", "")
+        block = block.replace("dbo.", "").replace("NVARCHAR(MAX)", "NVARCHAR(4000)")
         block = re.sub(r"\bN'", "'", block)
         block = block.replace(
             "DEFAULT (CONVERT(date, DATEADD(HOUR, 8, SYSUTCDATETIME())))", "DEFAULT (CURRENT_DATE)"
