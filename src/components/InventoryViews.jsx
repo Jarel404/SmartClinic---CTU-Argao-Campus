@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Empty, FormEnd, Icon, SearchBox } from "./StaffShared";
+import { confirmAction } from "./ConfirmDialog";
 import { sendJson } from "./clinicApi";
 
 /* Medicine inventory screens.
@@ -119,6 +120,13 @@ export function MedicineModal({ mode, medicine, token, formError, setFormError, 
   const submit = async (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const yes = await confirmAction(
+      mode === "restock"
+        ? { title: "Add this stock?", message: `${medicine.name} stock will go up by the quantity you entered.`, confirmLabel: "Yes, add to stock" }
+        : editing
+          ? { title: "Save changes?", message: `${medicine.name} will be updated.`, confirmLabel: "Yes, save" }
+          : { title: "Add this medicine?", message: "It will be added to the stock list that doctors prescribe from.", confirmLabel: "Yes, add medicine" });
+    if (!yes) return;
     setBusy(true);
     try {
       if (mode === "restock") {

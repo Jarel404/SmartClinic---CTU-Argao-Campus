@@ -3,6 +3,7 @@ import headerLogo from "../assets/CTU Logo.png";
 import ClinicInfo from "./ClinicInfo";
 import PriorityLane from "./PriorityLane";
 import ClinicServices from "./ClinicServices";
+import { confirmLogout } from "./ConfirmDialog";
 import CampusFooter from "./CampusFooter";
 
 const slideFiles = import.meta.glob("../assets/{first,second,third}.png", { eager: true, import: "default" });
@@ -235,9 +236,9 @@ export default function LandingPage({ patient, onLogout, onViewProfile, onBook }
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0" /></svg>
                     View Profile
                   </button>
-                  <button type="button" className="logout-action" onClick={() => {
+                  <button type="button" className="logout-action" onClick={async () => {
                     setProfileOpen(false);
-                    onLogout?.();
+                    if (await confirmLogout()) onLogout?.();
                   }}>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg>
                     Log Out

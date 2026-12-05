@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import headerLogo from "../assets/CTU Logo.png";
+import { confirmAction, confirmLogout } from "./ConfirmDialog";
 import MyResults from "./MyResults";
 import { useMyVisits } from "./clinicApi";
 
@@ -373,7 +374,11 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
       setDialog({ type: "email" });
       return;
     }
-    finishSave();
+    confirmAction({
+      title: "Save your profile?",
+      message: "Your changes will be saved to your account.",
+      confirmLabel: "Yes, save",
+    }).then((yes) => yes && finishSave());
   };
 
   const choosePhoto = (event) => {
@@ -393,7 +398,14 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
     reader.readAsDataURL(file);
   };
 
-  const removePhoto = () => {
+  const removePhoto = async () => {
+    const yes = await confirmAction({
+      title: "Remove your photo?",
+      message: "Your profile picture will be deleted.",
+      confirmLabel: "Yes, remove",
+      tone: "danger",
+    });
+    if (!yes) return;
     store({ ...saved, photoUrl: "" });
     setDraft((previous) => ({ ...previous, photoUrl: "" }));
     notify("Photo removed");
@@ -429,7 +441,7 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
             <button type="button" className="vp-btn line" onClick={() => leave(onBack)}>
               <Icon name="back" /><span>Back to home</span>
             </button>
-            <button type="button" className="vp-btn danger" onClick={() => leave(onLogout)}>
+            <button type="button" className="vp-btn danger" onClick={async () => { if (await confirmLogout()) leave(onLogout); }}>
               <Icon name="logout" /><span>Log out</span>
             </button>
           </div>

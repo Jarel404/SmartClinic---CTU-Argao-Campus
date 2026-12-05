@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { confirmAction } from "./ConfirmDialog";
 import { Empty } from "./StaffShared";
 import { sendJson, useApi } from "./clinicApi";
 
@@ -73,6 +74,10 @@ export function ExamSchedulePanel({ token }) {
       setMessage({ text: "Choose the date and the course.", ok: false });
       return;
     }
+    const yes = await confirmAction(editing
+      ? { title: "Save changes?", message: `${body.course} will be moved to ${longDate(body.examDate)}.`, confirmLabel: "Yes, save" }
+      : { title: "Post this schedule?", message: `Students will see ${body.course} on ${longDate(body.examDate)} right away.`, confirmLabel: "Yes, post" });
+    if (!yes) return;
     setBusy(true);
     try {
       if (editing) await sendJson(token, `exam-schedules/${editing.id}`, "PUT", body);
@@ -89,7 +94,13 @@ export function ExamSchedulePanel({ token }) {
   };
 
   const remove = async (item) => {
-    if (!window.confirm(`Remove ${item.course} on ${longDate(item.examDate)}?`)) return;
+    const yes = await confirmAction({
+      title: "Remove this schedule?",
+      message: `${item.course} on ${longDate(item.examDate)} will no longer be shown to students.`,
+      confirmLabel: "Yes, remove",
+      tone: "danger",
+    });
+    if (!yes) return;
     try {
       await sendJson(token, `exam-schedules/${item.id}`, "DELETE");
       setMessage({ text: "Schedule removed.", ok: true });

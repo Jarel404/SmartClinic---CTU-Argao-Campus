@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { BookingModal, BookingsPanel, TodayBookingsCard } from "./BookingsPanel";
 import { useBookings } from "./bookingsApi";
+import { confirmAction } from "./ConfirmDialog";
 import { ExamSchedulePanel } from "./ExamScheduleViews";
 import {
   ActivityCard, FormEnd, Hero, HoursCard, MiniList, PATIENT_TYPES, PatientHeader, QuickActions, QueueView,
@@ -14,7 +15,7 @@ const TABS = [
   { key: "dashboard", label: "Overview", icon: "home" },
   { key: "bookings", label: "Bookings", icon: "document" },
   { key: "queue", label: "Queue", icon: "queue" },
-  { key: "exam", label: "Exam schedule", icon: "calendar" },
+  { key: "exam", label: "Exams", icon: "calendar" },
 ];
 
 export default function SecretaryDashboard({ currentUser, onLogout, accessToken }) {
@@ -48,6 +49,10 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken 
     const editing = modal.data;
     const time = form.get("time");
 
+    const yes = await confirmAction(editing
+      ? { title: "Save changes?", message: `${name}'s details will be updated.`, confirmLabel: "Yes, save" }
+      : { title: "Add to the queue?", message: `${name} will be added to today's queue.`, confirmLabel: "Yes, add patient" });
+    if (!yes) return;
     try {
       if (editing) {
         await queue.actions.editVisit(editing.visitId, {
@@ -74,6 +79,12 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken 
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const booking = modal.data;
+    const yes = await confirmAction({
+      title: "Check in this patient?",
+      message: `${booking.name} will be checked in and added to the queue.`,
+      confirmLabel: "Yes, check in",
+    });
+    if (!yes) return;
     try {
       await queue.actions.checkInBooking({
         reference: booking.reference, idNumber: form.get("id").trim(), type: form.get("type") || null,
@@ -98,6 +109,12 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken 
     const next = schedule.map((s, i) => ({ ...s, open: form.get(`open${i}`), close: form.get(`close${i}`) }));
     const bad = next.find((s) => !s.open || !s.close || toMinutes(s.close) <= toMinutes(s.open));
     if (bad) return setFormError(`${bad.label}: closing time must be later than opening time.`);
+    const yes = await confirmAction({
+      title: "Change the clinic hours?",
+      message: "Patients will see the new hours, and the booking page will follow them right away.",
+      confirmLabel: "Yes, save hours",
+    });
+    if (!yes) return;
     try {
       await saveHours(next);
     } catch (error) {

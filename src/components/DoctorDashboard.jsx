@@ -4,6 +4,7 @@ import {
   RecordsView, StaffShell, StatCards, SuccessBody, VitalsList, latestOf, useModal, useStaffTools,
   vitalFlags,
 } from "./StaffShared";
+import { confirmAction } from "./ConfirmDialog";
 import { useApi } from "./clinicApi";
 import { MedicinePicker } from "./InventoryViews";
 
@@ -64,6 +65,12 @@ export default function DoctorDashboard({ currentUser, onLogout, accessToken }) 
     const picked = rows.filter((row) => row.medicineId);
     if (picked.some((row) => !(Number(row.quantity) >= 1))) return setFormError("Enter a quantity for each medicine you chose.");
 
+    const yes = await confirmAction({
+      title: "Save this consultation?",
+      message: `The diagnosis and prescription for ${patient.name} will be saved to the medical record.`,
+      confirmLabel: "Yes, save",
+    });
+    if (!yes) return;
     try {
       await queue.actions.saveConsultation(patient.visitId, {
         diagnosis,
@@ -130,7 +137,7 @@ export default function DoctorDashboard({ currentUser, onLogout, accessToken }) 
               {consult ? "Write another note" : "Write consultation"}
             </button>
             <button type="button" className="save" disabled={!mineNow || !consult} title={consult ? "" : "Write the consultation first"}
-              onClick={() => { moveTo(patient, "Done"); close(); }}>
+              onClick={async () => { if (await moveTo(patient, "Done")) close(); }}>
               {patient.assigned === "Done" ? "Visit complete" : "Complete visit →"}
             </button>
           </div>

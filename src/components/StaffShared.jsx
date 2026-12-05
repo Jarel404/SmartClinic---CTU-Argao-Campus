@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import headerLogo from "../assets/CTU Logo.png";
+import { confirmAction, confirmLogout } from "./ConfirmDialog";
 import { useClinicHours, useClinicQueue } from "./clinicApi";
 
 /* Pieces shared by the Admin, Secretary, Nurse and Doctor dashboards.
@@ -166,8 +167,16 @@ export function useStaffTools(token) {
     setToast({ key: toastKey.current, text });
   };
 
+  // Asks first, then moves the patient. Returns false when the staff member says no.
   const moveTo = async (patient, stage) => {
-    if (patient.assigned === stage) return;
+    if (patient.assigned === stage) return true;
+    const where = { "With Nurse": "to the nurse", "With Doctor": "to the doctor" }[stage];
+    const yes = await confirmAction(stage === "Done"
+      ? { title: "Complete this visit?", message: `${patient.name}'s visit will be marked as done and leave the queue.`, confirmLabel: "Yes, complete visit" }
+      : { title: where ? `Send ${patient.name} ${where}?` : `Move ${patient.name}?`,
+          message: where ? "They will move to the next step of the visit." : `They will be moved to "${stage}".`,
+          confirmLabel: where ? "Yes, send" : "Yes, move" });
+    if (!yes) return false;
     try {
       const result = await queue.actions.moveStage(patient.visitId, stage);
       notify(result.message);
@@ -175,6 +184,7 @@ export function useStaffTools(token) {
       notify(error.message);
       queue.reload();
     }
+    return true;
   };
 
   const time = clinicTime(now);
@@ -288,7 +298,7 @@ export function StaffShell({ user, roleLabel, tabs, view, onView, onLogout, moda
           <div className="ad-user">
             <span className="ad-avatar">{displayName.charAt(0).toUpperCase()}</span>
             <div><strong>{displayName}</strong><small>{isNumber && rawName ? `${roleLabel} · ID ${rawName}` : roleLabel}</small></div>
-            <button type="button" className="ad-logout" onClick={onLogout}>Log out</button>
+            <button type="button" className="ad-logout" onClick={async () => { if (await confirmLogout()) onLogout(); }}>Log out</button>
           </div>
         </div>
       </header>
@@ -701,7 +711,7 @@ body { margin: 0; }
 .ad-logo strong { font-size:1.35rem; color:var(--navy); }
 .ad-logo em { color:#d89b00; font-style:normal; }
 .ad .ad-logo small { font-size:.78rem; font-weight:600; color:var(--navy); }
-.ad-tabs { position:relative; display:grid; grid-template-columns:repeat(var(--n, 3), 150px); padding:4px; border:1px solid var(--line); border-radius:30px; background:#fff; }
+.ad-tabs { position:relative; display:grid; grid-template-columns:repeat(var(--n, 3), minmax(96px, 150px)); padding:4px; border:1px solid var(--line); border-radius:30px; background:#fff; }
 .ad-tabs i { position:absolute; top:4px; bottom:4px; left:4px; width:150px; border-radius:30px; background:var(--blue); transition:transform .35s cubic-bezier(.4,1.3,.5,1); }
 .ad .ad-tabs button { position:relative; display:flex; align-items:center; justify-content:center; gap:7px; padding:7px 0; border:0; border-radius:30px; background:none; color:var(--navy); font-size:.82rem; font-weight:600; transition:color .25s; }
 .ad .ad-tabs button[aria-current] { color:#fff; }

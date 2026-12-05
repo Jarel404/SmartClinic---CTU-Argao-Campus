@@ -4,6 +4,7 @@ import {
   RecordsView, StaffShell, StatCards, SuccessBody, VitalsFields, VitalsList, checkVitals, latestOf,
   readVitals, useModal, useStaffTools, vitalFlags,
 } from "./StaffShared";
+import { confirmAction } from "./ConfirmDialog";
 import { sendJson, useApi } from "./clinicApi";
 import { DispenseView } from "./InventoryViews";
 
@@ -48,6 +49,12 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
   };
 
   const give = async (prescription) => {
+    const yes = await confirmAction({
+      title: "Give this medicine?",
+      message: "The stock will be reduced and the prescription marked as given. This can't be undone.",
+      confirmLabel: "Yes, give medicine",
+    });
+    if (!yes) return;
     setGivingId(prescription.id);
     try {
       const result = await sendJson(accessToken, `prescriptions/${prescription.id}/dispense`, "POST", {});
@@ -70,6 +77,12 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
     const problem = checkVitals(vitals);
     if (problem) return setFormError(problem);
 
+    const yes = await confirmAction({
+      title: "Save this checkup?",
+      message: `The vital signs for ${patient.name} will be saved to the record.`,
+      confirmLabel: "Yes, save checkup",
+    });
+    if (!yes) return;
     try {
       await queue.actions.recordVitals(patient.visitId, { ...vitals, notes: form.get("notes").trim() });
     } catch (error) {

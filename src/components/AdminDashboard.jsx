@@ -6,6 +6,7 @@ import {
 } from "./StaffShared";
 import { sendJson, useApi } from "./clinicApi";
 import { MedicinesPanel, MedicineModal } from "./InventoryViews";
+import { confirmAction } from "./ConfirmDialog";
 import { ExamSchedulePanel } from "./ExamScheduleViews";
 
 /* Admin: runs the clinic (staff, hours, an overview of the day).
@@ -16,7 +17,7 @@ const TABS = [
   { key: "queue", label: "Queue", icon: "queue" },
   { key: "staff", label: "Staff", icon: "staff" },
   { key: "medicines", label: "Medicines", icon: "pill" },
-  { key: "exam", label: "Exam schedule", icon: "calendar" },
+  { key: "exam", label: "Exams", icon: "calendar" },
   { key: "documents", label: "Records", icon: "file" },
 ];
 
@@ -48,6 +49,12 @@ export default function AdminDashboard({ currentUser, onLogout, accessToken }) {
     const next = schedule.map((s, i) => ({ ...s, open: form.get(`open${i}`), close: form.get(`close${i}`) }));
     const bad = next.find((s) => !s.open || !s.close || toMinutes(s.close) <= toMinutes(s.open));
     if (bad) return setFormError(`${bad.label}: closing time must be later than opening time.`);
+    const yes = await confirmAction({
+      title: "Change the clinic hours?",
+      message: "Patients will see the new hours, and the booking page will follow them right away.",
+      confirmLabel: "Yes, save hours",
+    });
+    if (!yes) return;
     try {
       await saveHours(next);
     } catch (error) {
@@ -67,6 +74,12 @@ export default function AdminDashboard({ currentUser, onLogout, accessToken }) {
     if (!body.fullName) return setFormError("Enter the staff member's name.");
     if (!body.idNumber) return setFormError("Enter the staff member's ID number.");
     if (body.password.length < 8) return setFormError("The temporary password needs at least 8 characters.");
+    const yes = await confirmAction({
+      title: "Create this staff account?",
+      message: `${body.fullName} will be able to log in as ${body.role} with the temporary password.`,
+      confirmLabel: "Yes, create account",
+    });
+    if (!yes) return;
     try {
       await sendJson(accessToken, "admin/staff", "POST", body);
     } catch (error) {
@@ -78,6 +91,13 @@ export default function AdminDashboard({ currentUser, onLogout, accessToken }) {
   };
 
   const changeStatus = async (member) => {
+    const nextDuty = STAFF_STATUS[(member.status + 1) % STAFF_STATUS.length].label;
+    const yes = await confirmAction({
+      title: "Change duty status?",
+      message: `${member.name} will be set to "${nextDuty}".`,
+      confirmLabel: "Yes, change",
+    });
+    if (!yes) return;
     try {
       await sendJson(accessToken, `admin/staff/${member.accountId}/duty`, "PATCH",
         { duty: STAFF_STATUS[(member.status + 1) % STAFF_STATUS.length].label });
@@ -88,7 +108,10 @@ export default function AdminDashboard({ currentUser, onLogout, accessToken }) {
   };
 
   const toggleActive = async (member) => {
-    if (member.active && !window.confirm(`Deactivate ${member.name}? They will be signed out and cannot log in until reactivated.`)) return;
+    const yes = await confirmAction(member.active
+      ? { title: `Deactivate ${member.name}?`, message: "They will be signed out and cannot log in until reactivated.", confirmLabel: "Yes, deactivate", tone: "danger" }
+      : { title: `Reactivate ${member.name}?`, message: "They will be able to log in again.", confirmLabel: "Yes, reactivate" });
+    if (!yes) return;
     try {
       await sendJson(accessToken, `admin/staff/${member.accountId}/active`, "PATCH", { active: !member.active });
       team.reload();

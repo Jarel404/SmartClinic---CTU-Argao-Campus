@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { confirmAction } from "./ConfirmDialog";
 import { SERVICE_OPTIONS, formatBookingDate, manilaToday, staffRequest } from "./bookingsApi";
 import { Empty, FormEnd, Icon, SearchBox, initials, to12Hour } from "./StaffShared";
 
@@ -196,9 +197,15 @@ export function BookingModal({ booking, token, checkedIn, onCheckIn, onChanged }
     }
   };
 
-  const saveReschedule = (event) => {
+  const saveReschedule = async (event) => {
     event.preventDefault();
     if (!date || !time) return setError("Choose a date and an open time.");
+    const yes = await confirmAction({
+      title: "Reschedule this booking?",
+      message: `${booking.name}'s booking will move to ${formatBookingDate(date, true)} at ${to12Hour(time)}.`,
+      confirmLabel: "Yes, reschedule",
+    });
+    if (!yes) return;
     run(
       () => staffRequest(token, `bookings/${booking.reference}`, {
         method: "PATCH", body: JSON.stringify({ date, time, notes }),
