@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { BookingModal, BookingsPanel, TodayBookingsCard } from "./BookingsPanel";
 import { useBookings } from "./bookingsApi";
+import { ExamSchedulePanel } from "./ExamScheduleViews";
 import {
   ActivityCard, FormEnd, Hero, HoursCard, MiniList, PATIENT_TYPES, PatientHeader, QuickActions, QueueView,
   StaffShell, StatCards, SuccessBody, toMinutes, useModal, useStaffTools,
@@ -13,6 +14,7 @@ const TABS = [
   { key: "dashboard", label: "Overview", icon: "home" },
   { key: "bookings", label: "Bookings", icon: "document" },
   { key: "queue", label: "Queue", icon: "queue" },
+  { key: "exam", label: "Exam schedule", icon: "calendar" },
 ];
 
 export default function SecretaryDashboard({ currentUser, onLogout, accessToken }) {
@@ -274,6 +276,8 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken 
         <BookingsPanel {...bookingData} onReload={bookingData.reload} checkedIn={checkedIn}
           onOpen={(booking) => open("booking", booking)} onCheckIn={(booking) => open("checkin", booking)} />
       )}
+
+      {view === "exam" && <ExamSchedulePanel token={accessToken} />}
 
       {view === "queue" && (
         <QueueView patients={patients} filter={filter} onFilter={setFilter} button={addButton}

@@ -6,6 +6,7 @@ import {
 } from "./StaffShared";
 import { sendJson, useApi } from "./clinicApi";
 import { MedicinesPanel, MedicineModal } from "./InventoryViews";
+import { ExamSchedulePanel } from "./ExamScheduleViews";
 
 /* Admin: runs the clinic (staff, hours, an overview of the day).
    The admin watches the queue but cannot move patients or read clinical notes. */
@@ -15,6 +16,7 @@ const TABS = [
   { key: "queue", label: "Queue", icon: "queue" },
   { key: "staff", label: "Staff", icon: "staff" },
   { key: "medicines", label: "Medicines", icon: "pill" },
+  { key: "exam", label: "Exam schedule", icon: "calendar" },
   { key: "documents", label: "Records", icon: "file" },
 ];
 
@@ -270,6 +272,8 @@ export default function AdminDashboard({ currentUser, onLogout, accessToken }) {
           </p>
         </section>
       )}
+
+      {view === "exam" && <ExamSchedulePanel token={accessToken} />}
 
       {view === "medicines" && (
         <MedicinesPanel medicines={medicineList.data?.medicines || []} movements={movementList.data?.movements || []}

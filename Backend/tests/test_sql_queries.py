@@ -68,3 +68,18 @@ def test_profile_works_when_the_secretary_registered_the_patient_first(sql_db):
     saved = client.patch("/api/me/profile", json=PROFILE, headers=login(client, "user"))
     assert saved.status_code == 200, saved.text
     assert sql_db.execute("SELECT COUNT(*) FROM patients").fetchone()[0] == 1
+
+
+def test_exam_schedule_runs_on_real_sql(sql_db):
+    client = TestClient(app)
+    secretary = login(client, "secretary")
+    entry = {"examDate": "2026-06-30", "course": "BS-Information Technology 1", "note": "Kahimsug Center"}
+    created = client.post("/api/exam-schedules", json=entry, headers=secretary)
+    assert created.status_code == 201, created.text
+    assert client.post("/api/exam-schedules", json=entry, headers=secretary).status_code == 409
+    listed = client.get("/api/exam-schedules").json()["schedules"]
+    assert listed == [{"id": created.json()["id"], **entry}]
+    moved = client.put(f"/api/exam-schedules/{listed[0]['id']}", json={**entry, "examDate": "2026-07-02"}, headers=secretary)
+    assert moved.json()["examDate"] == "2026-07-02"
+    assert client.delete(f"/api/exam-schedules/{listed[0]['id']}", headers=secretary).status_code == 200
+    assert client.get("/api/exam-schedules").json() == {"schedules": []}

@@ -331,6 +331,24 @@ END
 GO
 
 /* ---------------------------------------------------------------------------
+   Part 7: physical examination schedule (posted by the secretary, read by students)
+   --------------------------------------------------------------------------- */
+
+IF OBJECT_ID(N'dbo.exam_schedules', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.exam_schedules (
+        schedule_id  INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_exam_schedules PRIMARY KEY,
+        exam_date    DATE NOT NULL,
+        course       NVARCHAR(80) NOT NULL,              -- "BS-Information Technology 1"
+        note         NVARCHAR(200) NULL,                 -- "Kahimsug Center, 8 AM to 4 PM"
+        created_by   INT NULL CONSTRAINT FK_exam_schedules_account REFERENCES dbo.accounts (account_id) ON DELETE SET NULL,
+        created_at   DATETIME2(3) NOT NULL CONSTRAINT DF_exam_schedules_created DEFAULT (SYSUTCDATETIME()),
+        CONSTRAINT UQ_exam_schedules_day_course UNIQUE (exam_date, course)
+    );
+END
+GO
+
+/* ---------------------------------------------------------------------------
    Check: list every table that now exists
    --------------------------------------------------------------------------- */
 SELECT t.name AS table_name,

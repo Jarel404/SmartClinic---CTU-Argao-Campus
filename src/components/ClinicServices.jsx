@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ExamScheduleCard } from "./ExamScheduleViews";
 
 const SERVICE_HOURS = "Monday to Friday, 8:00 AM to 5:00 PM (no noon break)";
 
@@ -168,7 +169,9 @@ export default function ClinicServices({ onBook }) {
 
   // Pass an onBook function to this component to open your booking page.
   const book = () => {
-    if (onBook) onBook(service.id);
+    // Physical exams are not booked online: the clinic posts a date for each course.
+    if (isExam) document.getElementById("exam-schedule")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    else if (onBook) onBook(service.id);
     else setNotice(`Online booking for ${service.name} is not connected yet.`);
   };
 
@@ -197,8 +200,8 @@ export default function ClinicServices({ onBook }) {
       {/* Slides underneath whichever service is selected. */}
       <div className="cs-book-track">
         <div className="cs-book-slot" style={{ transform: `translateX(${index * 100}%)` }}>
-          <button type="button" className="cs-book" onClick={book} aria-label={`Book now: ${service.name}`}>
-            Book now
+          <button type="button" className="cs-book" onClick={book} aria-label={isExam ? "View the physical exam schedule" : `Book now: ${service.name}`}>
+            {isExam ? "View schedule" : "Book now"}
           </button>
         </div>
       </div>
@@ -216,6 +219,8 @@ export default function ClinicServices({ onBook }) {
             {service.note && <p>{service.note}</p>}
           </div>
         </header>
+
+        {isExam && <ExamScheduleCard />}
 
         <dl className="cs-facts">
           {facts.map(([icon, label, value]) => (

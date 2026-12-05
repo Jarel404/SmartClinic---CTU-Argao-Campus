@@ -87,6 +87,10 @@ Checking in a booking also marks the booking `checked_in`, so it can no longer b
 | PATCH | `/api/admin/staff/{id}/active` | admin | Deactivate (refused at login, sessions ended) or reactivate |
 | GET | `/api/hours` | anyone | Clinic hours from `clinic_hours` (the booking page follows them) |
 | PUT | `/api/hours` | admin, secretary | Save the clinic hours |
+| GET | `/api/exam-schedules` | anyone | Physical exam dates per course from `exam_schedules` (students read this) |
+| POST | `/api/exam-schedules` | admin, secretary | Post a date for a course (409 if that course already has that date) |
+| PUT | `/api/exam-schedules/{id}` | admin, secretary | Move or edit a posted schedule |
+| DELETE | `/api/exam-schedules/{id}` | admin, secretary | Remove a posted schedule |
 | GET / POST | `/api/medicines` | admin, doctor, nurse (read) / admin (add) | Stock list |
 | PATCH | `/api/medicines/{id}` | admin | Edit, or take a medicine off the list |
 | POST | `/api/medicines/{id}/restock` | admin | Add stock (writes `stock_movements`) |

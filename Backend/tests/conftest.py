@@ -10,7 +10,7 @@ from fastapi import HTTPException
 
 from datetime import datetime, timezone
 
-from app.repositories import account_repository, booking_repository, clinic_repository, hours_repository, session_repository
+from app.repositories import account_repository, booking_repository, clinic_repository, exam_schedule_repository, hours_repository, session_repository
 import app.repositories as _repositories
 
 def _utcnow():
@@ -371,6 +371,43 @@ def fake_database(monkeypatch):
 
     monkeypatch.setattr(hours_repository, "list_sessions", lambda: sorted((dict(r) for r in saved_hours), key=lambda r: (r["day"], r["open"])))
     monkeypatch.setattr(hours_repository, "replace_sessions", replace_sessions)
+
+    # ------------------------------------------------------------ exam schedule
+    exam_rows: list[dict] = []
+    exam_next = [1]
+
+    def exam_clash(exam_date, course, ignore=None):
+        return any(
+            r["date"] == exam_date and r["course"].casefold() == course.casefold() and r["id"] != ignore
+            for r in exam_rows
+        )
+
+    def exam_create(exam_date, course, note, created_by):
+        if exam_clash(exam_date, course):
+            raise exam_schedule_repository._taken()
+        exam_rows.append({"id": exam_next[0], "date": exam_date, "course": course, "note": note or ""})
+        exam_next[0] += 1
+        return exam_rows[-1]["id"]
+
+    def exam_update(schedule_id, exam_date, course, note):
+        if exam_clash(exam_date, course, schedule_id):
+            raise exam_schedule_repository._taken()
+        for r in exam_rows:
+            if r["id"] == schedule_id:
+                r.update(date=exam_date, course=course, note=note or "")
+                return True
+        return False
+
+    def exam_delete(schedule_id):
+        before = len(exam_rows)
+        exam_rows[:] = [r for r in exam_rows if r["id"] != schedule_id]
+        return len(exam_rows) < before
+
+    monkeypatch.setattr(exam_schedule_repository, "list_schedules", lambda: sorted((dict(r) for r in exam_rows), key=lambda r: (r["date"], r["course"])))
+    monkeypatch.setattr(exam_schedule_repository, "get_schedule", lambda sid: next((dict(r) for r in exam_rows if r["id"] == sid), None))
+    monkeypatch.setattr(exam_schedule_repository, "create_schedule", exam_create)
+    monkeypatch.setattr(exam_schedule_repository, "update_schedule", exam_update)
+    monkeypatch.setattr(exam_schedule_repository, "delete_schedule", exam_delete)
 
 
 # ---------------------------------------------------------------------------
