@@ -3,6 +3,7 @@ import { useState } from "react";
 import { BookingModal, BookingsPanel, TodayBookingsCard } from "./BookingsPanel";
 import { useBookings } from "./bookingsApi";
 import { confirmAction } from "./ConfirmDialog";
+import { AnnouncementsPanel } from "./AnnouncementViews";
 import { ExamSchedulePanel } from "./ExamScheduleViews";
 import { IssuedDocumentsPanel } from "./DocumentRequestViews";
 import {
@@ -19,6 +20,7 @@ const TABS = [
   { key: "queue", label: "Queue", icon: "queue" },
   { key: "exam", label: "Exams", icon: "calendar" },
   { key: "documents", label: "Documents", icon: "file" },
+  { key: "announcements", label: "Notices", icon: "megaphone" },
 ];
 
 export default function SecretaryDashboard({ currentUser, onLogout, accessToken }) {
@@ -318,6 +320,8 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken 
       )}
 
       {view === "exam" && <ExamSchedulePanel token={accessToken} />}
+
+      {view === "announcements" && <AnnouncementsPanel token={accessToken} />}
 
       {view === "documents" && <IssuedDocumentsPanel token={accessToken} />}
 

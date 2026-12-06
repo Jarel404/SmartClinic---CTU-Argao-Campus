@@ -405,6 +405,24 @@ IF COL_LENGTH(N'dbo.document_requests', N'hidden_by_staff') IS NULL
 GO
 
 /* ---------------------------------------------------------------------------
+   Part 10: announcements (posted by the secretary, shown on the home page)
+   --------------------------------------------------------------------------- */
+
+IF OBJECT_ID(N'dbo.announcements', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.announcements (
+        announcement_id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_announcements PRIMARY KEY,
+        title           NVARCHAR(100) NOT NULL,
+        body            NVARCHAR(600) NOT NULL,
+        show_until      DATE NULL,                       -- last day it is shown; NULL = until removed
+        created_by      INT NULL CONSTRAINT FK_announcements_account REFERENCES dbo.accounts (account_id) ON DELETE SET NULL,
+        created_at      DATETIME2(3) NOT NULL CONSTRAINT DF_announcements_created DEFAULT (SYSUTCDATETIME()),
+        removed_at      DATETIME2(3) NULL                -- "delete" hides it but keeps the row
+    );
+END
+GO
+
+/* ---------------------------------------------------------------------------
    Check: list every table that now exists
    --------------------------------------------------------------------------- */
 SELECT t.name AS table_name,

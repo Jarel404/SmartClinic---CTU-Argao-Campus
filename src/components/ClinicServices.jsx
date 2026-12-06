@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { AnnouncementCard } from "./AnnouncementViews";
 import { ExamScheduleCard } from "./ExamScheduleViews";
+import clinicPhoto from "../assets/first.png";
 
 const SERVICE_HOURS = "Monday to Friday, 8:00 AM to 5:00 PM (no noon break)";
 
@@ -7,6 +9,7 @@ const SERVICE_HOURS = "Monday to Friday, 8:00 AM to 5:00 PM (no noon break)";
 const SERVICES = [
   {
     id: "consultation",
+    blurb: "Check-up, treatment and medical advice",
     short: "Consultation",
     icon: "stethoscope",
     name: "Consultation and Treatment",
@@ -26,6 +29,7 @@ const SERVICES = [
   },
   {
     id: "emergency",
+    blurb: "First aid and urgent care",
     short: "Emergency",
     icon: "aid",
     name: "Emergency Care",
@@ -43,6 +47,7 @@ const SERVICES = [
   },
   {
     id: "referral",
+    blurb: "Further treatment or lab work",
     short: "Referral",
     icon: "referral",
     name: "Referral",
@@ -58,6 +63,7 @@ const SERVICES = [
   },
   {
     id: "physical",
+    blurb: "Health exam for enrollees",
     short: "Physical Exam",
     icon: "exam",
     name: "Physical Examination",
@@ -145,13 +151,16 @@ function Checklist({ items, checked, onToggle }) {
 }
 
 export default function ClinicServices({ onBook }) {
-  const [notice, setNotice] = useState("");
-  const [{ index, direction }, setTab] = useState({ index: 0, direction: 1 });
+  // Nothing is open at first. Choosing a service (or "Explore more") shows its details below.
+  const [{ index, direction }, setTab] = useState({ index: null, direction: 1 });
   const [group, setGroup] = useState(0);
   const [ticks, setTicks] = useState({});
+  const details = useRef(null);
+  const [scrollNext, setScrollNext] = useState(false);
 
-  const service = SERVICES[index];
-  const isExam = service.id === "physical";
+  const open = index !== null;
+  const service = SERVICES[index ?? 0];
+  const isExam = open && service.id === "physical";
   const exam = EXAM_REQUIREMENTS[group];
   const items = isExam ? exam.items : (service.requirements || []).filter((r) => r !== "None");
 
@@ -161,19 +170,19 @@ export default function ClinicServices({ onBook }) {
   const toggle = (item) => setTicks({ ...ticks, [listId]: { ...checked, [item]: !checked[item] } });
 
   const choose = (next) => {
-    if (next !== index) {
-      setTab({ index: next, direction: next > index ? 1 : -1 });
-      setNotice("");
-    }
+    setTab({ index: next, direction: index === null || next >= index ? 1 : -1 });
+    setScrollNext(true);
   };
 
-  // Pass an onBook function to this component to open your booking page.
-  const book = () => {
-    // Physical exams are not booked online: the clinic posts a date for each course.
-    if (isExam) document.getElementById("exam-schedule")?.scrollIntoView({ behavior: "smooth", block: "center" });
-    else if (onBook) onBook(service.id);
-    else setNotice(`Online booking for ${service.name} is not connected yet.`);
-  };
+  // Bring the details into view after they appear.
+  useEffect(() => {
+    if (!scrollNext || !open) return;
+    setScrollNext(false);
+    details.current?.scrollIntoView({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      block: "start",
+    });
+  }, [scrollNext, open, index]);
 
   const facts = [
     ["calendar", "Available", SERVICE_HOURS],
@@ -182,105 +191,116 @@ export default function ClinicServices({ onBook }) {
   ];
 
   return (
-    <section className="wrap services cs" id="services">
+    <section className="cs">
       <style>{css}</style>
-      <h2>Clinic services</h2>
-      <p className="cs-intro">Choose a service to see who can use it, what to bring and what happens.</p>
 
-      <div className="cs-tabs">
-        <span className="cs-slider" style={{ transform: `translateX(${index * 100}%)` }} aria-hidden="true" />
-        {SERVICES.map((s, i) => (
-          <button type="button" key={s.id} aria-pressed={i === index} onClick={() => choose(i)}>
-            <span className="cs-tab-icon"><Icon name={s.icon} size={24} /></span>
-            {s.short}
-          </button>
-        ))}
-      </div>
-
-      {/* Slides underneath whichever service is selected. */}
-      <div className="cs-book-track">
-        <div className="cs-book-slot" style={{ transform: `translateX(${index * 100}%)` }}>
-          <button type="button" className="cs-book" onClick={book} aria-label={isExam ? "View the physical exam schedule" : `Book now: ${service.name}`}>
-            {isExam ? "View schedule" : "Book now"}
-          </button>
+      <div className="cs-top">
+        <div className="cs-cta">
+          <span className="cs-cta-icon"><Icon name="calendar" size={26} /></span>
+          <h3>Need to see the clinic?</h3>
+          <p>Pick a day and time for a consultation or referral, so you don't have to wait in line.</p>
+          <button type="button" className="cs-btn" onClick={() => onBook?.("consultation")}>Make an appointment</button>
         </div>
+        <AnnouncementCard />
       </div>
-      {service.id === "emergency" && (
-        <p className="cs-urgent">In an emergency, don't wait to book. Go straight to the clinic.</p>
-      )}
-      <p className="cs-notice" role="status">{notice}</p>
 
-      {/* The key restarts the animation each time another service is chosen. */}
-      <article className="cs-panel" key={service.id} style={{ "--from": `${direction * 32}px` }}>
-        <header className="cs-head">
-          <span className="cs-big"><Icon name={service.icon} size={30} /></span>
-          <div>
-            <h3>{service.name}</h3>
-            {service.note && <p>{service.note}</p>}
-          </div>
-        </header>
-
-        {isExam && <ExamScheduleCard />}
-
-        <dl className="cs-facts">
-          {facts.map(([icon, label, value]) => (
-            <div key={label}>
-              <Icon name={icon} />
-              <div><dt>{label}</dt><dd>{value}</dd></div>
-            </div>
+      <div className="cs-mid">
+        <div className="cs-hero" style={{ "--photo": `url(${clinicPhoto})` }}>
+          <h2>Clinic Services</h2>
+          <p className="cs-intro">Choose a service to see who can use it, what to bring and what happens.</p>
+          <button type="button" className="cs-btn small light" onClick={() => choose(index ?? 0)}>Explore more</button>
+        </div>
+        <div className="cs-grid" role="group" aria-label="Clinic services">
+          {SERVICES.map((s, i) => (
+            <button type="button" key={s.id} className="cs-card" aria-pressed={i === index} aria-controls="service-details" onClick={() => choose(i)}>
+              <span className="cs-tab-icon"><Icon name={s.icon} size={26} /></span>
+              <strong>{s.short}</strong>
+              <small>{s.blurb}</small>
+            </button>
           ))}
-        </dl>
-
-        <div className="cs-body">
-          <aside className="cs-side">
-            <h4><Icon name="user" /> Who may avail</h4>
-            <ul className="cs-who">{service.who.map((w) => <li key={w}>{w}</li>)}</ul>
-
-            <h4><Icon name="file" /> What to bring</h4>
-            {isExam && (
-              <>
-                <div className="cs-groups">
-                  {EXAM_REQUIREMENTS.map((g, i) => (
-                    <button type="button" key={g.short} aria-pressed={i === group} onClick={() => setGroup(i)}>
-                      {g.short}
-                    </button>
-                  ))}
-                </div>
-                <p className="cs-small">{exam.group}</p>
-              </>
-            )}
-            {items.length > 0
-              ? <Checklist items={items} checked={checked} onToggle={toggle} />
-              : <p>No requirements needed.</p>}
-            {isExam && (
-              <>
-                {exam.note && <p className="cs-note">{exam.note}</p>}
-                <p className="cs-note">Bring the original medical requirements with one photocopy of each page.</p>
-              </>
-            )}
-          </aside>
-
-          <div className="cs-main">
-            <h4><Icon name={service.icon} /> How it works</h4>
-            <ol className="cs-steps">
-              {service.steps.map(([you, clinic, time, staff, form], i) => (
-                <li key={i} style={{ animationDelay: `${150 + i * 80}ms` }}>
-                  <span className="cs-num" aria-hidden="true">{i + 1}</span>
-                  <div>
-                    {you && <p><strong>You:</strong> {you}</p>}
-                    {clinic && <p><strong>Clinic:</strong> {clinic}</p>}
-                    <p className="cs-meta">
-                      {time && <span><Icon name="clock" size={14} />{time}</span>}
-                      <span><Icon name="user" size={14} />{staff}</span>
-                      {form && <span><Icon name="file" size={14} />{form}</span>}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </div>
         </div>
-      </article>
+      </div>
+
+      {open && (
+        <div id="service-details" ref={details} className="cs-details">
+          {/* The key restarts the animation each time another service is chosen. */}
+          <article className="cs-panel" key={service.id} style={{ "--from": `${direction * 32}px` }}>
+            <header className="cs-head">
+              <span className="cs-big"><Icon name={service.icon} size={30} /></span>
+              <div>
+                <h3>{service.name}</h3>
+                {service.note && <p>{service.note}</p>}
+              </div>
+              <button type="button" className="cs-btn small ghost" onClick={() => setTab({ index: null, direction: 1 })}>Hide details</button>
+            </header>
+
+            {service.id === "emergency" && (
+              <p className="cs-urgent">In an emergency, don't wait to book. Go straight to the clinic.</p>
+            )}
+
+            {isExam && <ExamScheduleCard />}
+
+            <dl className="cs-facts">
+              {facts.map(([icon, label, value]) => (
+                <div key={label}>
+                  <Icon name={icon} />
+                  <div><dt>{label}</dt><dd>{value}</dd></div>
+                </div>
+              ))}
+            </dl>
+
+            <div className="cs-body">
+              <aside className="cs-side">
+                <h4><Icon name="user" /> Who may avail</h4>
+                <ul className="cs-who">{service.who.map((w) => <li key={w}>{w}</li>)}</ul>
+
+                <h4><Icon name="file" /> What to bring</h4>
+                {isExam && (
+                  <>
+                    <div className="cs-groups">
+                      {EXAM_REQUIREMENTS.map((g, i) => (
+                        <button type="button" key={g.short} aria-pressed={i === group} onClick={() => setGroup(i)}>
+                          {g.short}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="cs-small">{exam.group}</p>
+                  </>
+                )}
+                {items.length > 0
+                  ? <Checklist items={items} checked={checked} onToggle={toggle} />
+                  : <p>No requirements needed.</p>}
+                {isExam && (
+                  <>
+                    {exam.note && <p className="cs-note">{exam.note}</p>}
+                    <p className="cs-note">Bring the original medical requirements with one photocopy of each page.</p>
+                  </>
+                )}
+              </aside>
+
+              <div className="cs-main">
+                <h4><Icon name={service.icon} /> How it works</h4>
+                <ol className="cs-steps">
+                  {service.steps.map(([you, clinic, time, staff, form], i) => (
+                    <li key={i} style={{ animationDelay: `${150 + i * 80}ms` }}>
+                      <span className="cs-num" aria-hidden="true">{i + 1}</span>
+                      <div>
+                        {you && <p><strong>You:</strong> {you}</p>}
+                        {clinic && <p><strong>Clinic:</strong> {clinic}</p>}
+                        <p className="cs-meta">
+                          {time && <span><Icon name="clock" size={14} />{time}</span>}
+                          <span><Icon name="user" size={14} />{staff}</span>
+                          {form && <span><Icon name="file" size={14} />{form}</span>}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </div>
+          </article>
+        </div>
+      )}
     </section>
   );
 }
@@ -292,24 +312,40 @@ const css = `
 .lp .cs h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: .95rem; }
 .lp .cs h4 svg { color: #0b72e7; }
 
-.lp .cs-tabs { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 5px; background: #f3f7fc; border-radius: 16px; }
-.lp .cs-slider { position: absolute; top: 5px; bottom: 5px; left: 5px; width: calc((100% - 10px) / 4); background: #fff; border: 1px solid #0b72e7; border-radius: 12px; transition: transform .4s cubic-bezier(.3, 1.3, .5, 1); }
-.lp .cs-tabs button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 4px; border: 0; background: none; color: #55606e; font-size: .85rem; font-weight: 600; transition: color .2s; }
-.lp .cs-tabs button:hover, .lp .cs-tabs button[aria-pressed="true"] { color: #0867c9; }
-.lp .cs-tab-icon { display: flex; transition: transform .2s; }
-.lp .cs-tabs button:hover .cs-tab-icon { transform: translateY(-3px); }
-.lp .cs-tabs button[aria-pressed="true"] .cs-tab-icon { animation: cs-pop .45s ease; }
+.lp .cs-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 18px; margin-bottom: 18px; }
+.lp .cs-cta { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 22px; border-radius: 18px; background: linear-gradient(145deg, #0c2d57, #0b72e7); color: #fff; }
+.lp .cs-cta h3 { margin: 0; color: #fff; font-size: 1.2rem; }
+.lp .cs .cs-cta p { margin: 0 0 6px; color: #dbe9fb; font-size: .9rem; line-height: 1.45; }
+.lp .cs-cta-icon { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px; background: #ffffff26; }
+.lp .cs-cta .cs-btn { margin-top: auto; background: #fff; color: #0867c9; }
+.lp .cs-cta .cs-btn:hover { background: #eaf3ff; }
+.lp .cs-btn { padding: 9px 20px; border: 0; border-radius: 30px; background: #0b72e7; color: #fff; font-size: .85rem; font-weight: 600; white-space: nowrap; transition: background .2s, transform .2s; }
+.lp .cs-btn:hover { background: #085fc2; transform: translateY(-1px); }
+.lp .cs-btn.small { padding: 6px 14px; font-size: .78rem; }
+.lp .cs-btn.light { background: #fff; color: #0c2d57; }
+.lp .cs-btn.light:hover { background: #eaf3ff; }
+.lp .cs-btn.ghost { background: #fff; color: #0c2d57; border: 1px solid #c7d6ea; }
+.lp .cs-btn.ghost:hover { background: #f3f7fc; }
 
-.lp .cs-book-track { overflow: hidden; margin-top: 6px; padding: 0 5px 8px; }
-.lp .cs-book-slot { display: flex; justify-content: center; width: 25%; transition: transform .4s cubic-bezier(.3, 1.3, .5, 1); }
-.lp .cs-book { position: relative; margin-top: 8px; padding: 8px 22px; border: 0; border-radius: 30px; background: #0b72e7; color: #fff; font-size: .85rem; font-weight: 600; white-space: nowrap; }
-.lp .cs-book::before { content: ""; position: absolute; top: -6px; left: 50%; translate: -50% 0; border: 6px solid transparent; border-top: 0; border-bottom-color: #0b72e7; }
-.lp .cs-book:hover { background: #085fc2; }
-.lp .cs-book:hover::before { border-bottom-color: #085fc2; }
-.lp .cs .cs-urgent { margin: 0; color: #a3261b; font-size: .82rem; font-weight: 600; text-align: center; }
-.lp .cs .cs-notice { margin: 0; color: #55606e; font-size: .82rem; text-align: center; }
-.lp .cs-panel { margin-top: 12px; padding: clamp(16px, 3vw, 28px); border: 1px solid #dde6f1; border-radius: 18px; animation: cs-in .4s ease both; }
+.lp .cs-mid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 18px; }
+.lp .cs-hero { display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 6px; min-height: 300px; padding: 24px; border-radius: 18px; background: linear-gradient(180deg, #0c2d5700 0%, #0c2d57dd 38%, #0c2d57 66%), var(--photo) center top / cover; color: #fff; }
+.lp .cs-hero h2 { margin: 0; color: #fff; }
+.lp .cs .cs-hero .cs-intro { margin: 0 0 10px; color: #dbe9fb; font-size: .9rem; }
+.lp .cs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.lp .cs-card { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; padding: 18px 20px; border: 1px solid #d5e2f3; border-radius: 18px; background: #fff; color: #0c2d57; text-align: left; transition: transform .2s, box-shadow .2s, border-color .2s; }
+.lp .cs-card:hover { transform: translateY(-3px); border-color: #0b72e7; box-shadow: 0 10px 22px #0b72e726; }
+.lp .cs-card[aria-pressed="true"] { border-color: #0b72e7; background: #eef6ff; box-shadow: 0 0 0 2px #0b72e7; }
+.lp .cs-card strong { font-size: 1.02rem; }
+.lp .cs-card small { color: #55606e; font-size: .8rem; line-height: 1.35; }
+.lp .cs-tab-icon { display: flex; margin-bottom: 4px; color: #0b72e7; transition: transform .2s; }
+.lp .cs-card:hover .cs-tab-icon { transform: translateY(-3px); }
+.lp .cs-card[aria-pressed="true"] .cs-tab-icon { animation: cs-pop .45s ease; }
+
+.lp .cs-details { scroll-margin-top: 90px; }
+.lp .cs .cs-urgent { margin: 14px 0 0; padding: 10px 14px; border-radius: 12px; background: #fdecea; color: #a3261b; font-size: .85rem; font-weight: 600; }
+.lp .cs-panel { margin-top: 18px; padding: clamp(16px, 3vw, 28px); border: 1px solid #dde6f1; border-radius: 18px; animation: cs-in .4s ease both; }
 .lp .cs-head { display: flex; align-items: center; gap: 14px; }
+.lp .cs-head .cs-btn { margin-left: auto; align-self: flex-start; }
 .lp .cs-big { flex: 0 0 56px; height: 56px; display: grid; place-items: center; border: 1px solid #dde6f1; border-radius: 50%; color: #0b72e7; }
 .lp .cs-head h3 { margin: 0; font-size: 1.3rem; }
 .lp .cs-head p { margin: 0; color: #55606e; font-size: .85rem; }
@@ -348,13 +384,15 @@ const css = `
 @keyframes cs-up { from { opacity: 0; transform: translateY(14px); } }
 @keyframes cs-pop { 50% { transform: scale(1.3); } }
 @media (max-width: 760px) {
-  .lp .cs-tabs button { font-size: .68rem; }
-  .lp .cs-book { padding: 7px 10px; font-size: .7rem; }
+  .lp .cs-top, .lp .cs-mid { grid-template-columns: minmax(0, 1fr); }
+  .lp .cs-hero { min-height: 200px; }
+  .lp .cs-grid { gap: 12px; }
+  .lp .cs-card { padding: 14px; }
   .lp .cs-facts { grid-template-columns: 1fr; }
   .lp .cs-body { grid-template-columns: minmax(0, 1fr); grid-template-areas: "side" "main"; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .lp .cs-panel, .lp .cs-steps li, .lp .cs-tabs button[aria-pressed="true"] .cs-tab-icon { animation: none; }
-  .lp .cs-book-slot, .lp .cs-slider, .lp .cs-progress span, .lp .cs-tab-icon { transition: none; }
+  .lp .cs-panel, .lp .cs-steps li, .lp .cs-card[aria-pressed="true"] .cs-tab-icon { animation: none; }
+  .lp .cs-progress span, .lp .cs-tab-icon, .lp .cs-card, .lp .cs-btn { transition: none; }
 }
 `;

@@ -52,6 +52,7 @@ const RANGES = {
 const ICONS = {
   home: "M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6",
   queue: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75",
+  megaphone: "M4 10v4h3l6 4V6L7 10zM16.5 9a4 4 0 0 1 0 6",
   calendar: "M3 5h18v16H3zM3 9h18M7 2v6M17 2v6",
   patient: "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 12-6.9M19 15v6M16 18h6",
   staff: "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0M12 15v4M10 17h4",
