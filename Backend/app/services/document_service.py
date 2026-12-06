@@ -3,6 +3,9 @@
 Excuse slip: the nurse or the doctor can answer it. Referral letter: the doctor only.
 The patient's reason is private clinical information, so the secretary never receives it."""
 
+import base64
+import binascii
+import re
 from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
@@ -12,6 +15,7 @@ from app.repositories import clinic_repository, document_repository as repo
 
 LABELS = {"excuse": "Excuse slip", "referral": "Referral letter"}
 MAX_DAYS = 14
+MAX_FILE_BYTES = 2 * 1024 * 1024
 
 
 def _iso(value):
@@ -31,6 +35,7 @@ def _view(item: dict, *, with_reason: bool = True) -> dict:
         "handledBy": item["handled_by"], "handledRole": item["handled_role"],
         "requestedAt": _iso(item["created_at"]), "handledAt": _iso(item["handled_at"]),
         "hasVisit": item["has_visit"],
+        "hasFile": bool(item["file_name"]), "fileName": item["file_name"], "fileSize": item["file_size"],
     }
     if with_reason:
         view["reason"] = item["reason"]
@@ -96,6 +101,24 @@ def list_issued(user: dict) -> dict:
     return {"requests": [_view(item, with_reason=False) for item in repo.list_for_staff(types, "issued")]}
 
 
+def _clean_pdf(attachment) -> tuple[str | None, bytes | None]:
+    """Accepts a PDF of at most 2 MB. The file is checked by its content, not only by its name."""
+    if attachment is None:
+        return None, None
+    try:
+        data = base64.b64decode(attachment.data, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(status_code=400, detail="The file could not be read. Please attach it again.")
+    if not data.startswith(b"%PDF-"):
+        raise HTTPException(status_code=400, detail="Only PDF files can be attached.")
+    if len(data) > MAX_FILE_BYTES:
+        raise HTTPException(status_code=400, detail="The PDF is too big. The limit is 2 MB.")
+    base = re.sub(r"[^A-Za-z0-9._ -]", "", attachment.name.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]).strip(" .")
+    if base.lower().endswith(".pdf"):
+        base = base[:-4].rstrip(" .")
+    return f"{base or 'document'}.pdf", data
+
+
 def _open_for(user: dict, request_id: int) -> dict:
     item = repo.get_request(request_id)
     if not item or item["type"] not in _types_for(user["role"]):
@@ -121,7 +144,9 @@ def issue(user: dict, request_id: int, body: IssueIn) -> dict:
         referred_to = " ".join(body.referredTo.split())
         if len(referred_to) < 2:
             raise HTTPException(status_code=400, detail="Write where the patient is referred to.")
-    if not repo.resolve(request_id, "issued", user["idNumber"], body.message.strip(), issue_from, issue_to, referred_to, body.remarks.strip()):
+    file_name, file_data = _clean_pdf(body.attachment)
+    if not repo.resolve(request_id, "issued", user["idNumber"], body.message.strip(), issue_from, issue_to,
+                        referred_to, body.remarks.strip(), file_name, file_data):
         raise _taken(repo.get_request(request_id))
     clinic_repository.add_activity(f"{LABELS[item['type']]} was issued", user["role"], user["idNumber"])
     return _view(repo.get_request(request_id))
@@ -138,3 +163,18 @@ def decline(user: dict, request_id: int, body: DeclineIn) -> dict:
         raise _taken(repo.get_request(request_id))
     clinic_repository.add_activity(f"{LABELS[item['type']]} request was declined", user["role"], user["idNumber"])
     return _view(repo.get_request(request_id))
+
+
+def download_mine(user: dict, request_id: int) -> tuple[str, bytes]:
+    file = repo.get_attachment(request_id)
+    if not file or file["id_number"].lower() != user["idNumber"].lower() or file["status"] != "issued":
+        raise HTTPException(status_code=404, detail="That file was not found.")
+    return file["name"], file["data"]
+
+
+def download_staff(user: dict, request_id: int) -> tuple[str, bytes]:
+    file = repo.get_attachment(request_id)
+    allowed = ["excuse", "referral"] if user["role"] in ("doctor", "secretary") else ["excuse"]
+    if not file or file["status"] != "issued" or file["type"] not in allowed:
+        raise HTTPException(status_code=404, detail="That file was not found.")
+    return file["name"], file["data"]

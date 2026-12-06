@@ -10,12 +10,18 @@ class DocumentRequestIn(BaseModel):
     absentTo: str = Field(default="", max_length=10)
 
 
+class AttachmentIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=200)
+    data: str = Field(..., min_length=1, max_length=2_800_000)  # the PDF as base64 (about 2 MB)
+
+
 class IssueIn(BaseModel):
     issueFrom: str = Field(default="", max_length=10)
     issueTo: str = Field(default="", max_length=10)
     referredTo: str = Field(default="", max_length=150)
     remarks: str = Field(default="", max_length=500)
     message: str = Field(default="", max_length=500)  # optional note to the patient
+    attachment: AttachmentIn | None = None  # the signed PDF, optional
 
 
 class DeclineIn(BaseModel):

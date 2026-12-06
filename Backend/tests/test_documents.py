@@ -136,3 +136,87 @@ def test_secretary_can_list_issued_documents_but_never_sees_the_reason():
     assert [r["type"] for r in nurse_view] == ["excuse"]
     assert client.get("/api/document-requests/issued", headers=login(client, "admin")).status_code == 403
     assert client.get("/api/document-requests/issued", headers=login(client, "user")).status_code == 403
+
+
+# ------------------------------------------------------------- PDF attachment
+import base64
+
+PDF = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
+
+
+def attach(data=PDF, name="Excuse Slip - Santos.pdf"):
+    return {"name": name, "data": base64.b64encode(data).decode()}
+
+
+def make_request(client, body=EXCUSE):
+    assert ask(client, body).status_code == 201
+    return client.get("/api/document-requests", headers=login(client, "doctor")).json()["requests"][0]["id"]
+
+
+def test_staff_can_attach_a_pdf_and_the_patient_downloads_the_same_file():
+    client = TestClient(app)
+    request_id = make_request(client)
+    nurse, patient = login(client, "nurse"), login(client, "user")
+    done = client.post(f"/api/document-requests/{request_id}/issue", json={"attachment": attach()}, headers=nurse)
+    assert done.status_code == 200, done.text
+    assert done.json()["hasFile"] is True and done.json()["fileName"] == "Excuse Slip - Santos.pdf"
+    assert "attachment" not in done.json() and "data" not in str(done.json())      # the bytes are never in a list
+
+    mine = client.get("/api/me/document-requests", headers=patient).json()["requests"][0]
+    assert mine["hasFile"] is True
+    file = client.get(f"/api/me/document-requests/{request_id}/file", headers=patient)
+    assert file.status_code == 200 and file.content == PDF
+    assert file.headers["content-type"] == "application/pdf"
+    assert 'attachment; filename="Excuse Slip - Santos.pdf"' in file.headers["content-disposition"]
+
+
+def test_only_real_pdfs_up_to_two_megabytes_are_accepted_and_nothing_is_saved_when_refused():
+    client = TestClient(app)
+    request_id = make_request(client)
+    nurse = login(client, "nurse")
+    url = f"/api/document-requests/{request_id}/issue"
+    for bad in (attach(b"<html>not a pdf</html>", "evil.pdf"), attach(PDF + b"x" * (2 * 1024 * 1024)),
+                {"name": "a.pdf", "data": "!!!not base64!!!"}):
+        assert client.post(url, json={"attachment": bad}, headers=nurse).status_code == 400
+    still = client.get("/api/document-requests", headers=nurse).json()["requests"][0]
+    assert still["status"] == "pending"                                   # a refused file doesn't issue it
+    odd = client.post(url, json={"attachment": attach(name="..\\..\\bad\"name<>.PDF")}, headers=nurse)
+    assert odd.status_code == 200 and odd.json()["fileName"] == "badname.pdf"   # name is cleaned
+
+
+def test_a_document_without_a_file_has_nothing_to_download():
+    client = TestClient(app)
+    request_id = make_request(client)
+    client.post(f"/api/document-requests/{request_id}/issue", json={}, headers=login(client, "nurse"))
+    assert client.get(f"/api/me/document-requests/{request_id}/file", headers=login(client, "user")).status_code == 404
+
+
+def test_who_may_download_the_file():
+    client = TestClient(app)
+    excuse_id = make_request(client)
+    doctor, nurse, secretary = login(client, "doctor"), login(client, "nurse"), login(client, "secretary")
+    client.post(f"/api/document-requests/{excuse_id}/issue", json={"attachment": attach()}, headers=nurse)
+    assert client.get(f"/api/document-requests/{excuse_id}/file", headers=secretary).content == PDF
+    assert client.get(f"/api/document-requests/{excuse_id}/file", headers=doctor).content == PDF
+    assert client.get(f"/api/document-requests/{excuse_id}/file", headers=login(client, "admin")).status_code == 403
+    assert client.get(f"/api/document-requests/{excuse_id}/file", headers=login(client, "user")).status_code == 403
+    assert client.get(f"/api/document-requests/{excuse_id}/file").status_code == 401
+
+    # A referral PDF is never visible to the nurse, and another patient can't open someone else's file.
+    referral_id = client.post("/api/me/document-requests", json=REFERRAL, headers=login(client, "user")).json()["id"]
+    client.post(f"/api/document-requests/{referral_id}/issue", json={"referredTo": "Hospital", "attachment": attach()}, headers=doctor)
+    assert client.get(f"/api/document-requests/{referral_id}/file", headers=nurse).status_code == 404
+    assert client.get(f"/api/document-requests/{referral_id}/file", headers=secretary).status_code == 200
+    other = {"idNumber": "CTU-OTHER-001", "fullName": "Other Patient", "email": "other@example.com", "phone": "09112223333", "password": "Other12345!"}
+    assert client.post("/api/register", json=other).status_code == 201
+    token = client.post("/api/login", json={"idNumber": other["idNumber"], "password": other["password"], "role": "user"}).json()
+    headers = {"Authorization": f"Bearer {token['accessToken']}"}
+    assert client.get(f"/api/me/document-requests/{referral_id}/file", headers=headers).status_code == 404
+
+
+def test_declining_never_stores_a_file():
+    client = TestClient(app)
+    request_id = make_request(client)
+    done = client.post(f"/api/document-requests/{request_id}/decline", json={"message": "Please come in.", "attachment": attach()},
+                       headers=login(client, "doctor"))
+    assert done.status_code == 200 and done.json()["hasFile"] is False

@@ -371,8 +371,21 @@ BEGIN
         referred_to    NVARCHAR(150) NULL,
         remarks        NVARCHAR(500) NULL,
         created_at     DATETIME2(3) NOT NULL CONSTRAINT DF_docreq_created DEFAULT (SYSUTCDATETIME()),
-        handled_at     DATETIME2(3) NULL
+        handled_at     DATETIME2(3) NULL,
+        attachment_name NVARCHAR(200) NULL,              -- the signed PDF the staff uploaded (optional)
+        attachment_size INT NULL,
+        attachment_data VARBINARY(MAX) NULL
     );
+END
+GO
+
+-- For databases that already have the table from an earlier run of this script.
+IF COL_LENGTH(N'dbo.document_requests', N'attachment_name') IS NULL
+BEGIN
+    ALTER TABLE dbo.document_requests ADD
+        attachment_name NVARCHAR(200) NULL,
+        attachment_size INT NULL,
+        attachment_data VARBINARY(MAX) NULL;
 END
 GO
 

@@ -98,6 +98,8 @@ Checking in a booking also marks the booking `checked_in`, so it can no longer b
 | GET | `/api/document-requests/issued` | secretary, nurse, doctor | Issued documents for printing (never includes the patient's reason) |
 | POST | `/api/document-requests/{id}/issue` | nurse (excuse), doctor | Issue the document |
 | POST | `/api/document-requests/{id}/decline` | nurse (excuse), doctor | Decline with a required reason |
+| GET | `/api/me/document-requests/{id}/file` | patient | Download the signed PDF of their own issued document |
+| GET | `/api/document-requests/{id}/file` | secretary, nurse (excuse), doctor | Download the signed PDF of an issued document |
 | GET / POST | `/api/medicines` | admin, doctor, nurse (read) / admin (add) | Stock list |
 | PATCH | `/api/medicines/{id}` | admin | Edit, or take a medicine off the list |
 | POST | `/api/medicines/{id}/restock` | admin | Add stock (writes `stock_movements`) |

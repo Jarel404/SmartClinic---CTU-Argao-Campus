@@ -9,6 +9,7 @@ _SELECT = """
     SELECT r.request_id, a.id_number, a.full_name, r.doc_type, r.reason, r.absent_from, r.absent_to,
            r.status, h.full_name, h.account_role, r.response, r.issue_from, r.issue_to, r.referred_to,
            r.remarks, r.created_at, r.handled_at,
+           r.attachment_name, r.attachment_size,
            CASE WHEN EXISTS (
                SELECT 1 FROM dbo.visits v JOIN dbo.patients p ON p.patient_id = v.patient_id
                WHERE p.account_id = a.account_id OR LOWER(p.id_number) = LOWER(a.id_number)
@@ -31,7 +32,8 @@ def _from_row(row) -> dict:
         "absent_from": _day(row[5]), "absent_to": _day(row[6]), "status": row[7],
         "handled_by": row[8], "handled_role": row[9], "response": row[10] or "",
         "issue_from": _day(row[11]), "issue_to": _day(row[12]), "referred_to": row[13] or "",
-        "remarks": row[14] or "", "created_at": row[15], "handled_at": row[16], "has_visit": bool(row[17]),
+        "remarks": row[14] or "", "created_at": row[15], "handled_at": row[16],
+        "file_name": row[17] or "", "file_size": row[18] or 0, "has_visit": bool(row[19]),
     }
 
 
@@ -93,7 +95,8 @@ def list_for_staff(types: list[str], status: str | None = None) -> list[dict]:
 
 
 def resolve(request_id: int, status: str, handler_id_number: str, response: str,
-            issue_from, issue_to, referred_to: str, remarks: str) -> bool:
+            issue_from, issue_to, referred_to: str, remarks: str,
+            file_name: str | None = None, file_data: bytes | None = None) -> bool:
     """Only changes a request that is still pending, so two staff can't both answer it."""
     with closing(get_connection()) as connection:
         with connection:
@@ -102,11 +105,13 @@ def resolve(request_id: int, status: str, handler_id_number: str, response: str,
                 """
                 UPDATE dbo.document_requests
                 SET status = ?, response = ?, issue_from = ?, issue_to = ?, referred_to = ?, remarks = ?,
+                    attachment_name = ?, attachment_size = ?, attachment_data = ?,
                     handled_by = (SELECT account_id FROM dbo.accounts WHERE id_number = ?),
                     handled_at = SYSUTCDATETIME()
                 WHERE request_id = ? AND status = N'pending'
                 """,
                 status, response or None, issue_from, issue_to, referred_to or None, remarks or None,
+                file_name, len(file_data) if file_data else None, file_data,
                 handler_id_number, request_id,
             )
             return cursor.rowcount > 0
@@ -125,3 +130,21 @@ def cancel(request_id: int, id_number: str) -> bool:
                 request_id, id_number,
             )
             return cursor.rowcount > 0
+
+
+def get_attachment(request_id: int) -> dict | None:
+    """The uploaded PDF with what is needed to check who may download it."""
+    with closing(get_connection()) as connection:
+        cursor = connection.cursor()
+        cursor.execute(
+            """
+            SELECT a.id_number, r.doc_type, r.status, r.attachment_name, r.attachment_data
+            FROM dbo.document_requests r JOIN dbo.accounts a ON a.account_id = r.patient_id
+            WHERE r.request_id = ?
+            """,
+            request_id,
+        )
+        row = cursor.fetchone()
+        if not row or row[4] is None:
+            return None
+        return {"id_number": row[0], "type": row[1], "status": row[2], "name": row[3] or "document.pdf", "data": bytes(row[4])}

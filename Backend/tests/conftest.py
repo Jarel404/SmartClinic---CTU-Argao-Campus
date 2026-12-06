@@ -430,18 +430,21 @@ def fake_database(monkeypatch):
             "status": "pending", "handled_by": None, "handled_role": None, "response": "",
             "issue_from": None, "issue_to": None, "referred_to": "", "remarks": "",
             "created_at": _utcnow(), "handled_at": None,
+            "file_name": "", "file_size": 0, "file_data": None,
         })
         doc_next[0] += 1
         return doc_rows[-1]["id"]
 
-    def doc_resolve(request_id, status, handler_id_number, response, issue_from, issue_to, referred_to, remarks):
+    def doc_resolve(request_id, status, handler_id_number, response, issue_from, issue_to, referred_to, remarks,
+                    file_name=None, file_data=None):
         row = next((r for r in doc_rows if r["id"] == request_id), None)
         if not row or row["status"] != "pending":
             return False
         handler = doc_account(handler_id_number)
         row.update(status=status, handled_by=handler["full_name"], handled_role=handler["role"],
                    response=response or "", issue_from=issue_from, issue_to=issue_to,
-                   referred_to=referred_to or "", remarks=remarks or "", handled_at=_utcnow())
+                   referred_to=referred_to or "", remarks=remarks or "", handled_at=_utcnow(),
+                   file_name=file_name or "", file_size=len(file_data) if file_data else 0, file_data=file_data)
         return True
 
     def doc_cancel(request_id, id_number):
@@ -463,6 +466,9 @@ def fake_database(monkeypatch):
     monkeypatch.setattr(document_repository, "list_for_staff", doc_for_staff)
     monkeypatch.setattr(document_repository, "resolve", doc_resolve)
     monkeypatch.setattr(document_repository, "cancel", doc_cancel)
+    monkeypatch.setattr(document_repository, "get_attachment", lambda rid: next((
+        {"id_number": r["id_number"], "type": r["type"], "status": r["status"], "name": r["file_name"], "data": r["file_data"]}
+        for r in doc_rows if r["id"] == rid and r["file_data"] is not None), None))
 
 
 # ---------------------------------------------------------------------------

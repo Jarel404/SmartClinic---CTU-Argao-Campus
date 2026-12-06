@@ -1623,6 +1623,92 @@
         }
       }
     },
+    "/api/me/document-requests/{request_id}/file": {
+      "get": {
+        "summary": "My File",
+        "operationId": "my_file_api_me_document_requests__request_id__file_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Request Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/document-requests/{request_id}/file": {
+      "get": {
+        "summary": "Staff File",
+        "operationId": "staff_file_api_document_requests__request_id__file_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Request Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/exam-schedules": {
       "get": {
         "summary": "Exam Schedules",
@@ -2170,6 +2256,28 @@
         ],
         "title": "ActiveChange"
       },
+      "AttachmentIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "data": {
+            "type": "string",
+            "maxLength": 2800000,
+            "minLength": 1,
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "data"
+        ],
+        "title": "AttachmentIn"
+      },
       "BookingCheckIn": {
         "properties": {
           "reference": {
@@ -2617,6 +2725,16 @@
             "maxLength": 500,
             "title": "Message",
             "default": ""
+          },
+          "attachment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttachmentIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",

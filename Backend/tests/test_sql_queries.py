@@ -114,3 +114,19 @@ def test_document_requests_run_on_real_sql(sql_db):
     assert [r["reference"] for r in printable] == [issued.json()["reference"]] and "reason" not in printable[0]
     mine = client.get("/api/me/document-requests", headers=patient).json()["requests"]
     assert sorted(r["status"] for r in mine) == ["declined", "issued"]
+
+
+def test_pdf_attachment_round_trips_through_real_sql(sql_db):
+    import base64
+    client = TestClient(app)
+    patient, nurse = login(client, "user"), login(client, "nurse")
+    today = date.today().isoformat()
+    body = {"type": "excuse", "reason": "I had a fever and could not attend class.", "absentFrom": today, "absentTo": today}
+    request_id = client.post("/api/me/document-requests", json=body, headers=patient).json()["id"]
+    pdf = b"%PDF-1.4\n" + bytes(range(256)) * 40 + b"\n%%EOF\n"          # binary content, over 8000 bytes
+    issued = client.post(f"/api/document-requests/{request_id}/issue",
+                         json={"attachment": {"name": "slip.pdf", "data": base64.b64encode(pdf).decode()}}, headers=nurse)
+    assert issued.status_code == 200, issued.text
+    assert issued.json()["hasFile"] is True and issued.json()["fileSize"] == len(pdf)
+    got = client.get(f"/api/me/document-requests/{request_id}/file", headers=patient)
+    assert got.status_code == 200 and got.content == pdf

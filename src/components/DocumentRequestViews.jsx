@@ -46,18 +46,30 @@ const css = `
 .dr-tabs button { min-height:36px; padding:0 14px; border:1px solid #c7d6ea; border-radius:20px; background:#fff; color:#0c2d57; font:600 .8rem 'Poppins', system-ui, sans-serif; cursor:pointer; }
 .dr-tabs button[aria-pressed="true"] { border-color:#0b72e7; background:#0b72e7; color:#fff; }
 .dr-form { display:grid; gap:12px; margin:0 0 16px; padding:16px; border:1px solid #cfe0f7; border-radius:14px; background:#f6faff; }
+.dr-field { display:grid; gap:6px; }
+.dr-label { font-size:.78rem; font-weight:600; color:#12315c; }
 .dr-form label { display:grid; gap:4px; font-size:.78rem; font-weight:600; color:#12315c; }
 .dr-form input, .dr-form select, .dr-form textarea { width:100%; min-width:0; padding:10px 12px; border:1.5px solid #c7d6ea; border-radius:8px; background:#fff; font:400 .86rem 'Poppins', system-ui, sans-serif; color:#1b1d21; }
 .dr-form textarea { min-height:84px; resize:vertical; }
 .dr-form input:focus, .dr-form select:focus, .dr-form textarea:focus { outline:none; border-color:#0b72e7; box-shadow:0 0 0 3px #0b72e733; }
 .dr-row { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:12px; }
+.dr-row > label { min-width:0; }
 .dr-err { margin:0; color:#9b1c1c; font-size:.82rem; font-weight:600; }
 .dr-hint { margin:0; color:#5b6b80; font-size:.76rem; font-weight:400; }
+.dr-overlay, .dr-overlay *, .dr-overlay *::before, .dr-overlay *::after,
+.dr-sheet-wrap, .dr-sheet-wrap *, .dr-patient, .dr-patient * { box-sizing:border-box; }
 .dr-overlay { position:fixed; inset:0; z-index:1500; display:grid; place-items:center; padding:16px; background:rgba(12,45,87,.45); overflow:auto; }
-.dr-modal { width:min(520px, 100%); max-height:calc(100vh - 32px); overflow:auto; padding:22px; border-radius:18px; background:#fff; box-shadow:0 24px 60px rgba(12,45,87,.3); }
+.dr-modal { width:min(520px, 100%); max-height:calc(100vh - 32px); overflow-x:hidden; overflow-y:auto; font-family:'Poppins', system-ui, sans-serif; padding:22px; border-radius:18px; background:#fff; box-shadow:0 24px 60px rgba(12,45,87,.3); }
 .dr-modal h2 { margin:0 0 4px; font-size:1.1rem; color:#0c2d57; }
 .dr-modal .dr-form { padding:0; border:0; background:none; margin:12px 0 0; }
 .dr-modal-actions { display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap; }
+.dr-drop { display:grid; justify-items:center; gap:4px; padding:18px 14px; border:2px dashed #9db8dd; border-radius:12px; background:#fff; color:#33475f; text-align:center; cursor:pointer; transition:background .15s, border-color .15s; font-size:.82rem; }
+.dr-drop:hover, .dr-drop:focus-visible { outline:none; border-color:#0b72e7; background:#f1f7ff; }
+.dr-drop.over { border-color:#0b72e7; background:#e3f0ff; }
+.dr-drop strong { color:#0c2d57; font-size:.86rem; } .dr-drop small { color:#5b6b80; font-size:.74rem; }
+.dr-drop svg { width:28px; height:28px; color:#0b72e7; }
+.dr-picked { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border:1px solid #bfe3cb; border-radius:10px; background:#effaf3; color:#14663a; font-size:.82rem; font-weight:600; }
+.dr-picked span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 @media (max-width:560px) { .dr-row { grid-template-columns:minmax(0,1fr); } }
 
 /* The printable page */
@@ -81,6 +93,82 @@ const css = `
   .dr-sheet { width:auto; margin:0; padding:0; box-shadow:none; }
 }
 `;
+
+const MAX_PDF = 2 * 1024 * 1024;
+const sizeText = (bytes) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
+
+// Reads a File as base64 (what the server expects), without the "data:...;base64," prefix.
+const readBase64 = (file) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+  reader.onerror = () => reject(new Error("The file could not be read."));
+  reader.readAsDataURL(file);
+});
+
+// Downloads a PDF through fetch so the login token is sent along.
+async function downloadPdf(token, path, fallbackName) {
+  const response = await fetch(`/api/${path}`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
+  if (!response?.ok) throw new Error("The file could not be downloaded. Please try again.");
+  const blob = await response.blob();
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = fallbackName || "document.pdf";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+function DownloadButton({ token, path, name, label = "Download PDF", onError, ghost }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button type="button" className={`dr-btn small${ghost ? " ghost" : ""}`} disabled={busy}
+      onClick={async () => {
+        setBusy(true);
+        try { await downloadPdf(token, path, name); } catch (failure) { onError?.(failure.message); } finally { setBusy(false); }
+      }}>
+      {busy ? "Downloading..." : label}
+    </button>
+  );
+}
+
+// Drag a PDF onto the box, or click it to browse. Works with the keyboard too.
+function FileDrop({ file, onFile, onError }) {
+  const [over, setOver] = useState(false);
+  const input = useRef(null);
+  const take = (picked) => {
+    if (!picked) return;
+    if (picked.type !== "application/pdf" && !picked.name.toLowerCase().endsWith(".pdf")) { onError("Only PDF files can be attached."); return; }
+    if (picked.size > MAX_PDF) { onError(`That PDF is ${sizeText(picked.size)}. The limit is 2 MB.`); return; }
+    onError("");
+    onFile(picked);
+  };
+  if (file) {
+    return (
+      <div className="dr-picked">
+        <span title={file.name}>PDF attached: {file.name} ({sizeText(file.size)})</span>
+        <button type="button" className="dr-btn red small" onClick={() => onFile(null)}>Remove</button>
+      </div>
+    );
+  }
+  return (
+    <div className={`dr-drop${over ? " over" : ""}`} role="button" tabIndex={0}
+      aria-label="Attach a PDF. Drag a file here or press Enter to browse."
+      onClick={() => input.current?.click()}
+      onKeyDown={(event) => (event.key === "Enter" || event.key === " ") && (event.preventDefault(), input.current?.click())}
+      onDragOver={(event) => { event.preventDefault(); setOver(true); }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(event) => { event.preventDefault(); setOver(false); take(event.dataTransfer.files?.[0]); }}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
+      </svg>
+      <strong>Drag the signed PDF here</strong>
+      <small>or click to choose a file. PDF only, up to 2 MB.</small>
+      <input ref={input} type="file" accept="application/pdf,.pdf" hidden
+        onChange={(event) => { take(event.target.files?.[0]); event.target.value = ""; }} />
+    </div>
+  );
+}
 
 function Modal({ title, intro, onClose, children }) {
   const box = useRef(null);
@@ -164,6 +252,7 @@ function Details({ item, forStaff }) {
       )}
       {item.status === "issued" && item.type === "referral" && <p className="dr-line"><b>Referred to:</b> {item.referredTo}</p>}
       {item.remarks && item.status === "issued" && <p className="dr-line"><b>Remarks:</b> {item.remarks}</p>}
+      {item.status === "issued" && item.hasFile && <p className="dr-line"><b>PDF:</b> {item.fileName} ({sizeText(item.fileSize)})</p>}
       {item.message && (
         <p className="dr-note"><b>{item.status === "declined" ? "Reason from the clinic" : "Message from the clinic"}:</b> {item.message}</p>
       )}
@@ -273,7 +362,10 @@ export function PatientDocumentRequests({ token }) {
               <Details item={item} />
               <div className="dr-actions">
                 {item.status === "pending" && <button type="button" className="dr-btn red small" onClick={() => cancel(item)}>Cancel request</button>}
-                {item.status === "issued" && <button type="button" className="dr-btn small" onClick={() => setSheet(item)}>View and print</button>}
+                {item.status === "issued" && item.hasFile && (
+                  <DownloadButton token={token} path={`me/document-requests/${item.id}/file`} name={item.fileName} onError={setProblem} />
+                )}
+                {item.status === "issued" && <button type="button" className={`dr-btn small${item.hasFile ? " ghost" : ""}`} onClick={() => setSheet(item)}>View and print</button>}
               </div>
             </li>
           ))}
@@ -288,6 +380,7 @@ export function PatientDocumentRequests({ token }) {
 function ActionForm({ token, item, mode, onDone, onClose }) {
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pdf, setPdf] = useState(null);
   const declining = mode === "decline";
 
   const submit = async (event) => {
@@ -305,10 +398,11 @@ function ActionForm({ token, item, mode, onDone, onClose }) {
     if (!declining && item.type === "excuse" && !body.issueFrom) { setProblem("Choose the first day to excuse."); return; }
     const yes = await confirmAction(declining
       ? { title: "Decline this request?", message: `${item.patientName} will see your reason.`, confirmLabel: "Yes, decline", tone: "danger" }
-      : { title: `Issue this ${TYPES[item.type].toLowerCase()}?`, message: `${item.patientName} will be able to view and print it right away.`, confirmLabel: "Yes, issue it" });
+      : { title: `Issue this ${TYPES[item.type].toLowerCase()}?`, message: pdf ? `${item.patientName} will be able to download your PDF right away.` : `${item.patientName} will be able to view and print it right away.`, confirmLabel: "Yes, issue it" });
     if (!yes) return;
     setBusy(true); setProblem("");
     try {
+      if (!declining && pdf) body.attachment = { name: pdf.name, data: await readBase64(pdf) };
       await sendJson(token, `document-requests/${item.id}/${declining ? "decline" : "issue"}`, "POST", body);
       onDone(declining ? "Request declined." : `${TYPES[item.type]} issued.`);
     } catch (failure) {
@@ -331,6 +425,13 @@ function ActionForm({ token, item, mode, onDone, onClose }) {
           <label>Referred to<input name="referredTo" maxLength={150} placeholder="Hospital, clinic or specialist" /></label>
         )}
         {!declining && <label>Remarks on the document (optional)<textarea name="remarks" maxLength={500} /></label>}
+        {!declining && (
+          <div className="dr-field">
+            <span className="dr-label">Signed PDF (optional)</span>
+            <FileDrop file={pdf} onFile={setPdf} onError={setProblem} />
+            <span className="dr-hint">If you attach one, the patient downloads this file and can send it straight to the teacher.</span>
+          </div>
+        )}
         <label>{declining ? "Reason for declining (required)" : "Message to the patient (optional)"}
           <textarea name="message" maxLength={500} placeholder={declining ? "Example: Please come to the clinic first so we can assess you." : "Example: Please bring your ID when you pick up the stamped copy."} />
         </label>
@@ -402,6 +503,9 @@ export function StaffRequestsPanel({ token, role }) {
                     <button type="button" className="dr-btn red small" onClick={() => setAction({ item, mode: "decline" })}>Decline</button>
                   </>
                 )}
+                {item.status === "issued" && item.hasFile && (
+                  <DownloadButton token={token} path={`document-requests/${item.id}/file`} name={item.fileName} onError={setNotice} />
+                )}
                 {item.status === "issued" && <button type="button" className="dr-btn ghost small" onClick={() => setSheet(item)}>View and print</button>}
               </div>
             </li>
@@ -421,6 +525,7 @@ export function StaffRequestsPanel({ token, role }) {
 export function IssuedDocumentsPanel({ token }) {
   const { data, error } = useApi(token, "document-requests/issued", { every: 20000 });
   const [sheet, setSheet] = useState(null);
+  const [notice, setNotice] = useState("");
   const [query, setQuery] = useState("");
   const all = data?.requests || [];
   const q = query.trim().toLowerCase();
@@ -434,6 +539,7 @@ export function IssuedDocumentsPanel({ token }) {
       </div>
       <p className="ad-muted">Documents already signed off by the nurse or doctor. Print one when the patient comes to the counter.</p>
       {error && <p className="ad-error" role="alert">{error}</p>}
+      {notice && <p className="dr-err" role="alert">{notice}</p>}
       <div className="dr-form" style={{ marginTop: 12 }}>
         <label>Find a patient or reference
           <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, ID number or DOC-00012" />
@@ -450,7 +556,10 @@ export function IssuedDocumentsPanel({ token }) {
                 <small>Issued {stamp(item.handledAt)} by {item.handledBy}</small>
               </div>
               <Details item={item} forStaff />
-              <div className="dr-actions"><button type="button" className="dr-btn small" onClick={() => setSheet(item)}>View and print</button></div>
+              <div className="dr-actions">
+                {item.hasFile && <DownloadButton token={token} path={`document-requests/${item.id}/file`} name={item.fileName} onError={setNotice} />}
+                <button type="button" className={`dr-btn small${item.hasFile ? " ghost" : ""}`} onClick={() => setSheet(item)}>View and print</button>
+              </div>
             </li>
           ))}
         </ul>
