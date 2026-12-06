@@ -279,7 +279,7 @@ function RefreshButton({ onClick, busy }) {
 }
 
 export function PatientDocumentRequests({ token }) {
-  const { data, error, reload, refresh, refreshing } = useApi(token, "me/document-requests");
+  const { data, error, loading, reload, refresh, refreshing } = useApi(token, "me/document-requests");
   const [open, setOpen] = useState(false);
   const [type, setType] = useState("excuse");
   const [problem, setProblem] = useState("");
@@ -379,7 +379,9 @@ export function PatientDocumentRequests({ token }) {
       )}
       {!open && problem && <p className="dr-err" role="alert">{problem}</p>}
 
-      {requests.length === 0 ? (
+      {loading && !data ? (
+        <p className="dr-hint" role="status">Loading your requests...</p>
+      ) : requests.length === 0 && error ? null : requests.length === 0 ? (
         <p className="dr-hint">You haven't requested any document yet. You can ask for an excuse slip or a referral letter.</p>
       ) : (
         <ul className="dr-list">

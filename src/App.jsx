@@ -1,3 +1,4 @@
+import { forgetLastAnswers } from "./components/clinicApi";
 import { useEffect, useState } from "react";
 
 import LoginPage from "./components/LoginPage";
@@ -230,6 +231,7 @@ export default function App() {
   };
 
   const logout = async (destination = "login") => {
+    forgetLastAnswers();
     if (session?.accessToken) {
       try {
         const response = await fetch("/api/session", {

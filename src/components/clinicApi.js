@@ -71,8 +71,17 @@ export function useMyVisits(token) {
 /* ---------- Generic helpers for the admin, doctor and nurse screens ---------- */
 
 // Loads `path` now and every `every` ms. Returns the data, an error text and reload().
+// The last answer for each list is kept while the website is open, so going to another page and
+// coming back shows the list at once (and refreshes it quietly) instead of an empty screen.
+const lastAnswers = new Map();
+export const forgetLastAnswers = () => lastAnswers.clear(); // called on log out
+
 export function useApi(token, path, { every = 0, enabled = true } = {}) {
-  const [state, setState] = useState({ data: null, loading: enabled, error: "" });
+  const key = `${token}|${path}`;
+  const [state, setState] = useState(() => {
+    const kept = lastAnswers.get(key);
+    return { data: kept ?? null, loading: enabled && !kept, error: "" };
+  });
   const [tick, setTick] = useState(0);
   const [refreshing, setRefreshing] = useState(false); // true only while a manual reload() is running
 
@@ -80,11 +89,20 @@ export function useApi(token, path, { every = 0, enabled = true } = {}) {
     if (!enabled || !token) return undefined;
     let active = true;
     staffRequest(token, path)
-      .then((data) => active && setState({ data, loading: false, error: "" }))
+      .then((data) => { lastAnswers.set(key, data); if (active) setState({ data, loading: false, error: "" }); })
       .catch((error) => active && setState((prev) => ({ ...prev, loading: false, error: error.message })))
       .finally(() => { if (active) window.setTimeout(() => setRefreshing(false), 500); }); // short pause so the spinner is seen
     return () => { active = false; };
-  }, [token, path, enabled, tick]);
+  }, [token, path, enabled, tick, key]);
+
+  // Coming back to this tab or window loads the list again.
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const again = () => { if (document.visibilityState === "visible") setTick((n) => n + 1); };
+    document.addEventListener("visibilitychange", again);
+    window.addEventListener("focus", again);
+    return () => { document.removeEventListener("visibilitychange", again); window.removeEventListener("focus", again); };
+  }, [enabled]);
 
   useEffect(() => {
     if (!every || !enabled) return undefined;
