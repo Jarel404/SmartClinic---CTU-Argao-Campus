@@ -189,7 +189,7 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
                 <h2>Waiting for a checkup</h2>
                 <button type="button" className="ad-link" onClick={() => open("checkup")}>Record vitals</button>
               </div>
-              <MiniList patients={mine} onOpen={(p) => open("patientInfo", p)} actionFor={actionFor} flagsFor={flagsFor}
+              <MiniList patients={mine} onOpen={(p) => open("patientInfo", p)} actionFor={actionFor} flagsFor={flagsFor} stackLabel="waiting for a checkup"
                 empty="No patients yet. The secretary sends them from check-in." />
             </section>
 

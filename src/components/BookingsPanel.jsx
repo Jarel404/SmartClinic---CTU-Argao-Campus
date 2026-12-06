@@ -2,7 +2,8 @@ import { runAction } from "./ActionStatus";
 import { useEffect, useState } from "react";
 import { confirmAction } from "./ConfirmDialog";
 import { SERVICE_OPTIONS, formatBookingDate, manilaToday, staffRequest } from "./bookingsApi";
-import { Empty, FormEnd, Icon, SearchBox, initials, to12Hour } from "./StaffShared";
+import { AvatarStack, PatientAvatar } from "./Avatars";
+import { Empty, FormEnd, Icon, SearchBox, to12Hour } from "./StaffShared";
 
 /* Online bookings for the Secretary dashboard.
 
@@ -12,6 +13,7 @@ import { Empty, FormEnd, Icon, SearchBox, initials, to12Hour } from "./StaffShar
    so every request sends the bearer token. */
 
 const SCOPES = ["Upcoming", "Today", "Past", "All"];
+const STACK_LABEL = { Upcoming: "with upcoming bookings", Today: "booked today", Past: "with past bookings", All: "with bookings" };
 
 const inScope = (booking, scope, today) => {
   if (scope === "Today") return booking.date === today;
@@ -47,6 +49,7 @@ export function BookingsPanel({ bookings, loading, error, onReload, checkedIn, o
         </button>
       </div>
 
+      <AvatarStack patients={shown.map((b) => ({ id: b.reference, name: b.name }))} label={STACK_LABEL[scope]} />
       <SearchBox label="Search by name, reference or phone" query={query} onQuery={setQuery} />
 
       <div className="ad-filters" role="group" aria-label="Filter by date range">
@@ -87,7 +90,7 @@ export function BookingsPanel({ bookings, loading, error, onReload, checkedIn, o
             return (
               <li key={booking.reference} className="ad-row" style={{ "--i": i }}>
                 <button type="button" className="ad-person" onClick={() => onOpen(booking)}>
-                  <span className="ad-avatar soft">{initials(booking.name)}</span>
+                  <PatientAvatar patient={{ name: booking.name }} size={40} />
                   <span>
                     <strong>{booking.name}</strong>
                     <small>
@@ -136,11 +139,13 @@ export function TodayBookingsCard({ bookings, loading, error, checkedIn, onOpen,
       ) : list.length === 0 ? (
         <p className="ad-muted">No online bookings for today.</p>
       ) : (
+        <>
+        <AvatarStack patients={list.map((b) => ({ id: b.reference, name: b.name }))} label="booked today" />
         <ul className="ad-mini">
           {list.slice(0, 5).map((booking, i) => (
             <li key={booking.reference} style={{ "--i": i }}>
               <button type="button" className="ad-person" onClick={() => onOpen(booking)}>
-                <span className="ad-avatar soft">{initials(booking.name)}</span>
+                <PatientAvatar patient={{ name: booking.name }} size={40} />
                 <span><strong>{booking.name}</strong><small>{to12Hour(booking.time)} · {booking.serviceName}</small></span>
               </button>
               {booking.status === "checked_in" || checkedIn.has(booking.reference)
@@ -149,6 +154,7 @@ export function TodayBookingsCard({ bookings, loading, error, checkedIn, onOpen,
             </li>
           ))}
         </ul>
+        </>
       )}
       {list.length > 5 && <p className="ad-muted" style={{ marginTop: 8 }}>+{list.length - 5} more today</p>}
     </section>
@@ -273,7 +279,7 @@ export function BookingModal({ booking, token, checkedIn, onCheckIn, onChanged }
     <>
       <p className="ad-kicker">Online booking</p>
       <div className="ad-person large">
-        <span className="ad-avatar">{initials(booking.name)}</span>
+        <PatientAvatar patient={{ name: booking.name }} size={52} />
         <div><h2>{booking.name}</h2><small>{booking.reference}</small></div>
       </div>
       <dl className="ad-details">

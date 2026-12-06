@@ -147,3 +147,30 @@ def test_booking_check_in_links_patient_updates_booking_and_shows_results(monkey
     assert result["service"] == "Consultation and Treatment"
     assert result["vitals"] == {"temperature": "38.4", "weight": "55.0"}
     assert result["medications"] == ["Paracetamol"] and result["selfCare"] == "Rest"
+
+PHOTO = "data:image/png;base64,iVBORw0KGgo="
+PROFILE_WITH_PHOTO = {
+    "fullName": "Demo Patient", "email": "patient@smartclinic.local", "phone": "09123456789",
+    "patientType": "Student", "photoUrl": PHOTO,
+}
+
+
+def test_queue_photos_belong_to_the_waiting_patients_and_are_staff_only():
+    client = TestClient(app)
+    secretary, nurse, patient = login(client, "secretary"), login(client, "nurse"), login(client, "user")
+    assert client.patch("/api/me/profile", json=PROFILE_WITH_PHOTO, headers=patient).status_code == 200
+
+    with_photo = add_patient(client, secretary, name="Demo Patient", idNumber="CTU-2026-0001")
+    walk_in = client.post("/api/clinic/visits", json={"name": "Walk In Person"}, headers=secretary).json()["visitId"]
+    entries = {p["visitId"]: p for p in client.get("/api/clinic/queue", headers=nurse).json()["patients"]}
+
+    assert entries[with_photo]["hasPhoto"] is True and entries[with_photo]["photoVersion"]
+    assert entries[walk_in]["hasPhoto"] is False                        # the app shows the default picture
+    assert "photoUrl" not in entries[with_photo]                         # the queue itself carries no image data
+
+    owner = entries[with_photo]["patientId"]
+    assert client.get(f"/api/clinic/patients/{owner}/photo", headers=nurse).json() == {"photoUrl": PHOTO}
+    assert client.get(f"/api/clinic/patients/{entries[walk_in]['patientId']}/photo", headers=nurse).status_code == 404
+    assert client.get("/api/clinic/patients/9999/photo", headers=nurse).status_code == 404
+    assert client.get(f"/api/clinic/patients/{owner}/photo").status_code == 401
+    assert client.get(f"/api/clinic/patients/{owner}/photo", headers=patient).status_code == 403

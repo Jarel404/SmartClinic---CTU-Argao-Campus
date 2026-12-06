@@ -33,6 +33,12 @@ def _patient_only(session: AuthenticatedSession = Depends(require_session)) -> d
     return session.user
 
 
+@router.get("/clinic/patients/{patient_id}/photo")
+def patient_photo(patient_id: int = Path(..., ge=1), user: dict = Depends(require_staff)) -> dict:
+    """Profile photo of a patient in today's queue (staff only)."""
+    return clinic_service.queue_photo(patient_id)
+
+
 @router.get("/clinic/queue")
 def queue(user: dict = Depends(require_staff)) -> dict:
     """Today's shared queue. The secretary does not receive clinical records."""

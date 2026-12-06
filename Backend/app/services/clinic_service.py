@@ -148,6 +148,8 @@ def _queue_entry(visit: dict) -> dict:
         "time": _time_label(scheduled) if scheduled else "Walk-In",
         "assigned": visit["stage"],
         "appointmentReference": visit["appointment_reference"],
+        "hasPhoto": visit.get("has_photo", False),
+        "photoVersion": visit.get("photo_version", ""),
     }
 
 
@@ -445,3 +447,11 @@ def my_visits(user: dict) -> dict:
             "documents": [],
         })
     return {"visits": result}
+
+
+def queue_photo(patient_id: int) -> dict:
+    """The profile photo of someone in today's clinic, for the avatars in the queue."""
+    photo = repo.get_queue_photo(patient_id, _today())
+    if not photo:
+        raise HTTPException(status_code=404, detail="No photo for this patient.")
+    return {"photoUrl": photo}

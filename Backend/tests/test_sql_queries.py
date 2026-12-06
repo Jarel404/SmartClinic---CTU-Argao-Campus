@@ -130,3 +130,21 @@ def test_pdf_attachment_round_trips_through_real_sql(sql_db):
     assert issued.json()["hasFile"] is True and issued.json()["fileSize"] == len(pdf)
     got = client.get(f"/api/me/document-requests/{request_id}/file", headers=patient)
     assert got.status_code == 200 and got.content == pdf
+
+
+def test_queue_photo_flag_and_photo_route_run_on_real_sql(sql_db):
+    client = TestClient(app)
+    secretary, nurse, patient = login(client, "secretary"), login(client, "nurse"), login(client, "user")
+    photo = "data:image/png;base64,iVBORw0KGgo="
+    saved = client.patch("/api/me/profile", json={**PROFILE, "photoUrl": photo}, headers=patient)
+    assert saved.status_code == 200, saved.text
+
+    add_patient(client, secretary, name="Demo Patient", idNumber="CTU-2026-0001")
+    client.post("/api/clinic/visits", json={"name": "Walk In Person"}, headers=secretary)
+    entries = {p["name"]: p for p in client.get("/api/clinic/queue", headers=nurse).json()["patients"]}
+
+    assert entries["Demo Patient"]["hasPhoto"] is True and entries["Demo Patient"]["photoVersion"]
+    assert entries["Walk In Person"]["hasPhoto"] is False
+    got = client.get(f"/api/clinic/patients/{entries['Demo Patient']['patientId']}/photo", headers=nurse)
+    assert got.status_code == 200 and got.json() == {"photoUrl": photo}
+    assert client.get(f"/api/clinic/patients/{entries['Walk In Person']['patientId']}/photo", headers=nurse).status_code == 404

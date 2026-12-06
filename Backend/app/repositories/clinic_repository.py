@@ -17,7 +17,8 @@ from app.core.database import get_connection
 _VISIT_SELECT = """
     SELECT v.visit_id, v.patient_id, p.id_number, p.full_name, p.patient_type, p.phone,
            v.reason, v.stage, v.scheduled_time, a.booking_reference, a.service,
-           v.visit_date, v.checked_in_at
+           v.visit_date, v.checked_in_at,
+           CASE WHEN LEN(p.photo_url) > 0 THEN 1 ELSE 0 END, p.updated_at
     FROM dbo.visits v
     JOIN dbo.patients p ON p.patient_id = v.patient_id
     LEFT JOIN dbo.appointments a ON a.appointment_id = v.appointment_id
@@ -39,6 +40,9 @@ def _visit_from_row(row) -> dict:
         "service": row[10],
         "visit_date": row[11].isoformat(),
         "checked_in_at": row[12],
+        # The photo itself is not sent with the queue; staff fetch it once per version.
+        "has_photo": bool(row[13]),
+        "photo_version": row[14].isoformat() if row[14] else "",
     }
 
 
@@ -515,3 +519,16 @@ def list_activity(limit: int = 8) -> list[dict]:
             {"log_id": r[0], "text": r[1], "role": r[2], "created_at": r[3]}
             for r in cursor.fetchall()
         ]
+
+
+def get_queue_photo(patient_id: int, visit_date: str) -> str:
+    """A patient's profile photo, only if they have a visit on this day."""
+    with closing(get_connection()) as connection:
+        cursor = connection.cursor()
+        cursor.execute(
+            "SELECT p.photo_url FROM dbo.patients p WHERE p.patient_id = ? "
+            "AND EXISTS (SELECT 1 FROM dbo.visits v WHERE v.patient_id = p.patient_id AND v.visit_date = ?)",
+            patient_id, date.fromisoformat(visit_date),
+        )
+        row = cursor.fetchone()
+        return (row[0] or "") if row else ""

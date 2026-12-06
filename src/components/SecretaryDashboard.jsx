@@ -276,7 +276,7 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken 
                 <h2>Waiting at check-in</h2>
                 <button type="button" className="ad-link" onClick={() => open("patient")}>+ Add patient</button>
               </div>
-              <MiniList patients={waiting} onOpen={(p) => open("patientInfo", p)} actionFor={actionFor}
+              <MiniList patients={waiting} onOpen={(p) => open("patientInfo", p)} actionFor={actionFor} stackLabel="waiting at check-in"
                 empty="Nobody is waiting. New walk-ins will appear here." />
             </section>
 

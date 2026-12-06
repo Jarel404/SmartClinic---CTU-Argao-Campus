@@ -1,0 +1,36 @@
+/* Profile pictures for the staff pages.
+
+   PatientAvatar shows the patient's uploaded photo, or the default profile
+   picture when there is none. AvatarStack is the overlapping row of avatars
+   with a count ("3 people waiting at check-in") used on every queue. */
+
+export function PatientAvatar({ patient, size = 40 }) {
+  return (
+    <span className="pav" style={{ "--s": `${size}px` }} title={patient.name} aria-hidden="true">
+      {patient.photo ? <img src={patient.photo} alt="" /> : (
+        <svg viewBox="0 0 40 40">
+          <circle cx="20" cy="15.5" r="7.5" />
+          <path d="M5.5 40c0-9 6.5-14.5 14.5-14.5S34.5 31 34.5 40z" />
+        </svg>
+      )}
+    </span>
+  );
+}
+
+// patients: [{ id, name, photo? }]. label finishes the sentence: "waiting at check-in".
+export function AvatarStack({ patients, label, max = 5 }) {
+  if (patients.length === 0) return null;
+  const shown = patients.slice(0, max);
+  const extra = patients.length - shown.length;
+  return (
+    <div className="ad-stack" role="group" aria-label={`${patients.length} ${label}`}>
+      <span className="ad-stack-faces">
+        {shown.map((patient) => <PatientAvatar key={patient.id} patient={patient} size={36} />)}
+        {extra > 0 && <span className="ad-stack-more">+{extra}</span>}
+      </span>
+      <span className="ad-stack-text">
+        <b>{patients.length}</b> {patients.length === 1 ? "person" : "people"} {label}
+      </span>
+    </div>
+  );
+}

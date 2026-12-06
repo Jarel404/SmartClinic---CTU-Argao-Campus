@@ -175,7 +175,7 @@ export default function DoctorDashboard({ currentUser, onLogout, accessToken }) 
           <div className="ad-grid">
             <section className="ad-card" style={{ "--i": 1 }}>
               <h2>Next patients</h2>
-              <MiniList patients={waiting} onOpen={(p) => open("patientInfo", p)} actionFor={actionFor} flagsFor={flagsFor}
+              <MiniList patients={waiting} onOpen={(p) => open("patientInfo", p)} actionFor={actionFor} flagsFor={flagsFor} stackLabel="waiting for the doctor"
                 empty="No patients yet. The nurse sends them after the checkup." />
             </section>
 

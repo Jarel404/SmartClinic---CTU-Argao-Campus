@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import headerLogo from "../assets/CTU Logo.png";
 import { confirmAction, confirmLogout } from "./ConfirmDialog";
 import { runAction } from "./ActionStatus";
+import { AvatarStack, PatientAvatar } from "./Avatars";
 import { useClinicHours, useClinicQueue } from "./clinicApi";
 
 /* Pieces shared by the Admin, Secretary, Nurse and Doctor dashboards.
@@ -362,7 +363,7 @@ export function StatCards({ items, flow }) {
           <strong><CountUp value={item.value} /></strong>
           <span className="ad-stage-name">{item.label}</span>
           <span className="ad-faces">
-            {(item.faces || []).slice(0, 3).map((p) => <b key={p.id} title={p.name}>{initials(p.name)}</b>)}
+            {(item.faces || []).slice(0, 3).map((p) => <PatientAvatar key={p.id} patient={p} size={30} />)}
             {(item.faces || []).length > 3 && <b>+{item.faces.length - 3}</b>}
             {(item.faces || []).length === 0 && <small>{item.empty || "No one yet"}</small>}
           </span>
@@ -458,16 +459,18 @@ export function FlagChips({ flags }) {
 }
 
 // A short list of patients inside a card. actionFor(patient) -> { label, onClick, disabled, title } | null
-export function MiniList({ patients, onOpen, actionFor, flagsFor, empty }) {
+export function MiniList({ patients, onOpen, actionFor, flagsFor, empty, stackLabel }) {
   if (patients.length === 0) return <p className="ad-muted">{empty}</p>;
   return (
+    <>
+    {stackLabel && <AvatarStack patients={patients} label={stackLabel} />}
     <ul className="ad-mini">
       {patients.map((patient, i) => {
         const action = actionFor?.(patient);
         return (
           <li key={patient.id} style={{ "--i": i }}>
             <button type="button" className="ad-person" onClick={() => onOpen(patient)}>
-              <span className="ad-avatar soft">{initials(patient.name)}</span>
+              <PatientAvatar patient={patient} size={40} />
               <span><strong>{patient.name}</strong><small>{patient.displayId} · {patient.type} · {patient.time}</small>
                 <FlagChips flags={flagsFor?.(patient)} /></span>
             </button>
@@ -480,6 +483,7 @@ export function MiniList({ patients, onOpen, actionFor, flagsFor, empty }) {
         );
       })}
     </ul>
+    </>
   );
 }
 
@@ -501,6 +505,7 @@ export function QueueView({
         <div><p className="ad-kicker">{kicker}</p><h1>{title}</h1></div>
         {button}
       </div>
+      <AvatarStack patients={scoped.filter((p) => p.assigned !== "Done")} label="in the queue" />
       <SearchBox label="Search by ID or name" query={query} onQuery={setQuery} />
       <div className="ad-filters" role="group" aria-label="Filter by stage">
         {["All", ...stageKeys].map((key) => (
@@ -522,7 +527,7 @@ export function QueueView({
               // The key changes with the stage so the row animates when it moves.
               <li key={`${patient.id}-${patient.assigned}`} className="ad-row" style={{ "--i": i }}>
                 <button type="button" className="ad-person" onClick={() => onOpen(patient)}>
-                  <span className="ad-avatar soft">{initials(patient.name)}</span>
+                  <PatientAvatar patient={patient} size={40} />
                   <span><strong>{patient.name}</strong><small>{patient.displayId} · {patient.type} · {patient.time}</small>
                     <FlagChips flags={flagsFor?.(patient)} /></span>
                 </button>
@@ -600,7 +605,7 @@ export function PatientHeader({ patient, kicker = "Patient details" }) {
     <>
       <p className="ad-kicker">{kicker}</p>
       <div className="ad-person large">
-        <span className="ad-avatar">{initials(patient.name)}</span>
+        <PatientAvatar patient={patient} size={52} />
         <div><h2>{patient.name}</h2><small>{patient.displayId}</small></div>
       </div>
       <StageTrack patient={patient} />
@@ -782,6 +787,20 @@ body { margin: 0; }
 .ad-stage-name { color:var(--muted); font-size:.8rem; font-weight:600; }
 .ad-faces { grid-column:1 / -1; display:flex; align-items:center; min-height:30px; margin-top:12px; padding-left:6px; }
 .ad-faces b { width:30px; height:30px; display:grid; place-items:center; margin-left:-6px; border:2px solid #fff; border-radius:50%; background:var(--soft); color:var(--navy); font-size:.62rem; animation:ad-pop .35s ease backwards; }
+.ad-faces .pav { margin-left:-6px; box-shadow:0 0 0 2px #fff; animation:ad-pop .35s ease backwards; }
+.ad-faces .pav:first-child { margin-left:0; }
+/* profile pictures: the patient's photo, or the default picture */
+.pav { flex:none; display:inline-block; width:var(--s, 40px); height:var(--s, 40px); overflow:hidden; border-radius:50%; background:linear-gradient(150deg, #0b72e7, #0c2d57); }
+.pav img { display:block; width:100%; height:100%; object-fit:cover; }
+.pav svg { display:block; width:100%; height:100%; fill:#fff; }
+/* avatar stack with a count, used on every queue */
+.ad-stack { display:flex; align-items:center; gap:14px; margin:2px 0 14px; }
+.ad-stack-faces { display:flex; align-items:center; padding-left:2px; }
+.ad-stack-faces .pav, .ad-stack-more { margin-left:-10px; box-shadow:0 0 0 2px #fff; }
+.ad-stack-faces .pav:first-child { margin-left:0; }
+.ad-stack-more { width:36px; height:36px; display:grid; place-items:center; border-radius:50%; background:var(--soft); color:var(--navy); font-size:.72rem; font-weight:700; }
+.ad-stack-text { color:var(--muted); font-size:.9rem; line-height:1.3; }
+.ad-stack-text b { color:var(--navy); font-weight:700; }
 .ad-faces small { margin-left:-6px; }
 .ad-icon { flex:none; width:44px; height:44px; display:grid; place-items:center; border-radius:12px; background:var(--soft); color:var(--blue); transition:background .25s, color .25s; }
 

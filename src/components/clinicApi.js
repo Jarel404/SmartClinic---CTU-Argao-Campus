@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { staffRequest } from "./bookingsApi";
 
 /* Talks to the clinic API (Backend/app/api/clinic.py).
@@ -8,6 +8,26 @@ import { staffRequest } from "./bookingsApi";
    few seconds and again right after each change. */
 
 const REFRESH_MS = 5000;
+
+// Profile photos of the people in the queue. The queue itself only says who has a
+// photo; each photo is fetched once (again only if the patient changes it).
+function usePatientPhotos(token, patients) {
+  const [photos, setPhotos] = useState({});
+  const asked = useRef(new Set());
+
+  useEffect(() => {
+    for (const patient of patients) {
+      const key = `${patient.patientId}:${patient.photoVersion}`;
+      if (!patient.hasPhoto || asked.current.has(key)) continue;
+      asked.current.add(key);
+      staffRequest(token, `clinic/patients/${patient.patientId}/photo`)
+        .then((data) => setPhotos((previous) => ({ ...previous, [key]: data.photoUrl })))
+        .catch(() => asked.current.delete(key));
+    }
+  }, [patients, token]);
+
+  return photos;
+}
 
 export function useClinicQueue(token) {
   const [state, setState] = useState({ patients: [], documents: [], activity: [], staff: [], loading: true, error: "" });
@@ -49,7 +69,13 @@ export function useClinicQueue(token) {
     };
   }, [token]);
 
-  return { ...state, reload, actions };
+  const photos = usePatientPhotos(token, state.patients);
+  const patients = useMemo(
+    () => state.patients.map((p) => ({ ...p, photo: photos[`${p.patientId}:${p.photoVersion}`] || "" })),
+    [state.patients, photos]
+  );
+
+  return { ...state, patients, reload, actions };
 }
 
 // The signed-in patient's finished visits, for the My Results page.
