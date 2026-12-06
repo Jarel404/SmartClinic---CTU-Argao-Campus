@@ -1,3 +1,4 @@
+import { runAction } from "./ActionStatus";
 import { useState } from "react";
 import {
   ActivityCard, Empty, FormEnd, Hero, HoursCard, Icon, PatientHeader, QuickActions, QueueView, RecordBody,
@@ -56,7 +57,7 @@ export default function AdminDashboard({ currentUser, onLogout, accessToken }) {
     });
     if (!yes) return;
     try {
-      await saveHours(next);
+      await runAction({ pending: "Saving the clinic hours...", success: "Hours saved" }, () => saveHours(next));
     } catch (error) {
       return setFormError(error.message);
     }
@@ -81,7 +82,7 @@ export default function AdminDashboard({ currentUser, onLogout, accessToken }) {
     });
     if (!yes) return;
     try {
-      await sendJson(accessToken, "admin/staff", "POST", body);
+      await runAction({ pending: "Creating the account...", success: "Account created" }, () => sendJson(accessToken, "admin/staff", "POST", body));
     } catch (error) {
       return setFormError(error.message);
     }
@@ -99,8 +100,8 @@ export default function AdminDashboard({ currentUser, onLogout, accessToken }) {
     });
     if (!yes) return;
     try {
-      await sendJson(accessToken, `admin/staff/${member.accountId}/duty`, "PATCH",
-        { duty: STAFF_STATUS[(member.status + 1) % STAFF_STATUS.length].label });
+      await runAction({ pending: "Updating duty status...", success: "Duty status updated" }, () => sendJson(accessToken, `admin/staff/${member.accountId}/duty`, "PATCH",
+        { duty: STAFF_STATUS[(member.status + 1) % STAFF_STATUS.length].label }));
       team.reload();
     } catch (error) {
       notify(error.message);
@@ -113,7 +114,7 @@ export default function AdminDashboard({ currentUser, onLogout, accessToken }) {
       : { title: `Reactivate ${member.name}?`, message: "They will be able to log in again.", confirmLabel: "Yes, reactivate" });
     if (!yes) return;
     try {
-      await sendJson(accessToken, `admin/staff/${member.accountId}/active`, "PATCH", { active: !member.active });
+      await runAction({ pending: "Updating the account...", success: "Account updated" }, () => sendJson(accessToken, `admin/staff/${member.accountId}/active`, "PATCH", { active: !member.active }));
       team.reload();
       notify(member.active ? `${member.name} was deactivated` : `${member.name} was reactivated`);
     } catch (error) {

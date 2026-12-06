@@ -5,6 +5,7 @@ import {
   vitalFlags,
 } from "./StaffShared";
 import { confirmAction } from "./ConfirmDialog";
+import { runAction } from "./ActionStatus";
 import { useApi } from "./clinicApi";
 import { MedicinePicker } from "./InventoryViews";
 import { StaffRequestsPanel, usePendingRequests } from "./DocumentRequestViews";
@@ -75,7 +76,7 @@ export default function DoctorDashboard({ currentUser, onLogout, accessToken }) 
     });
     if (!yes) return;
     try {
-      await queue.actions.saveConsultation(patient.visitId, {
+      await runAction({ pending: "Saving the consultation..." }, () => queue.actions.saveConsultation(patient.visitId, {
         diagnosis,
         medications: [
           ...picked.map((row) => ({ medicineId: Number(row.medicineId), quantity: Number(row.quantity), instructions: row.directions.trim() })),
@@ -83,7 +84,7 @@ export default function DoctorDashboard({ currentUser, onLogout, accessToken }) 
         ],
         followUp: form.get("followUp").trim(), selfCare: form.get("selfCare").trim(),
         warningSigns: form.get("warningSigns").trim(), notes: form.get("notes").trim(),
-      });
+      }));
     } catch (error) {
       return setFormError(error.message);
     }

@@ -1,3 +1,4 @@
+import { runAction } from "./ActionStatus";
 import { useEffect, useState } from "react";
 import { confirmAction } from "./ConfirmDialog";
 import { SERVICE_OPTIONS, formatBookingDate, manilaToday, staffRequest } from "./bookingsApi";
@@ -189,7 +190,7 @@ export function BookingModal({ booking, token, checkedIn, onCheckIn, onChanged }
     setBusy(true);
     setError("");
     try {
-      await request();
+      await runAction({ pending: "Updating the booking...", success: "Booking updated" }, request);
       onChanged(successText);
     } catch (problem) {
       setError(problem.message);

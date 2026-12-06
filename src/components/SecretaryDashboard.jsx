@@ -1,3 +1,4 @@
+import { runAction } from "./ActionStatus";
 import { useState } from "react";
 import { BookingModal, BookingsPanel, TodayBookingsCard } from "./BookingsPanel";
 import { useBookings } from "./bookingsApi";
@@ -57,16 +58,16 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken 
     if (!yes) return;
     try {
       if (editing) {
-        await queue.actions.editVisit(editing.visitId, {
+        await runAction({ pending: "Saving changes...", success: "Details updated" }, () => queue.actions.editVisit(editing.visitId, {
           name, type: form.get("type"), phone: form.get("phone").trim(), reason: form.get("reason").trim(),
           ...(time ? { time } : {}),
-        });
+        }));
         setSuccess(`${name}'s details were updated.`);
       } else {
-        await queue.actions.addVisit({
+        await runAction({ pending: "Adding to the queue...", success: "Patient added" }, () => queue.actions.addVisit({
           name, type: form.get("type"), idNumber: form.get("id").trim(), phone: form.get("phone").trim(),
           reason: form.get("reason").trim(), time, stage: form.get("assign"),
-        });
+        }));
         setSuccess(`${name} was added to the queue.`);
       }
     } catch (error) {
@@ -88,9 +89,9 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken 
     });
     if (!yes) return;
     try {
-      await queue.actions.checkInBooking({
+      await runAction({ pending: "Checking in...", success: "Patient checked in" }, () => queue.actions.checkInBooking({
         reference: booking.reference, idNumber: form.get("id").trim(), type: form.get("type") || null,
-      });
+      }));
     } catch (error) {
       return setFormError(error.message);
     }
@@ -118,7 +119,7 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken 
     });
     if (!yes) return;
     try {
-      await saveHours(next);
+      await runAction({ pending: "Saving the clinic hours...", success: "Hours saved" }, () => saveHours(next));
     } catch (error) {
       return setFormError(error.message);
     }

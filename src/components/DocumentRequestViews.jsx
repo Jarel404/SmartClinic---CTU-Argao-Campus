@@ -1,3 +1,4 @@
+import { runAction } from "./ActionStatus";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import ctuLogo from "../assets/CTU Logo.png";
@@ -290,7 +291,7 @@ export function PatientDocumentRequests({ token }) {
     if (!yes) return;
     setBusy(true); setProblem("");
     try {
-      await sendJson(token, "me/document-requests", "POST", body);
+      await runAction({ pending: "Sending your request...", success: "Request sent" }, () => sendJson(token, "me/document-requests", "POST", body));
       setOpen(false); reload();
     } catch (failure) {
       setProblem(failure.message);
@@ -303,7 +304,7 @@ export function PatientDocumentRequests({ token }) {
       confirmLabel: "Yes, cancel request", cancelLabel: "Keep it", tone: "danger",
     });
     if (!yes) return;
-    try { await sendJson(token, `me/document-requests/${item.id}/cancel`, "POST"); reload(); }
+    try { await runAction({ pending: "Cancelling...", success: "Request cancelled" }, () => sendJson(token, `me/document-requests/${item.id}/cancel`, "POST")); reload(); }
     catch (failure) { setProblem(failure.message); }
   };
 
@@ -403,7 +404,7 @@ function ActionForm({ token, item, mode, onDone, onClose }) {
     setBusy(true); setProblem("");
     try {
       if (!declining && pdf) body.attachment = { name: pdf.name, data: await readBase64(pdf) };
-      await sendJson(token, `document-requests/${item.id}/${declining ? "decline" : "issue"}`, "POST", body);
+      await runAction({ pending: "Saving..." }, () => sendJson(token, `document-requests/${item.id}/${declining ? "decline" : "issue"}`, "POST", body));
       onDone(declining ? "Request declined." : `${TYPES[item.type]} issued.`);
     } catch (failure) {
       setProblem(failure.message);

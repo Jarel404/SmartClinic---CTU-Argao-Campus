@@ -5,6 +5,7 @@ import {
   readVitals, useModal, useStaffTools, vitalFlags,
 } from "./StaffShared";
 import { confirmAction } from "./ConfirmDialog";
+import { runAction } from "./ActionStatus";
 import { sendJson, useApi } from "./clinicApi";
 import { DispenseView } from "./InventoryViews";
 import { StaffRequestsPanel, usePendingRequests } from "./DocumentRequestViews";
@@ -60,7 +61,8 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
     if (!yes) return;
     setGivingId(prescription.id);
     try {
-      const result = await sendJson(accessToken, `prescriptions/${prescription.id}/dispense`, "POST", {});
+      const result = await runAction({ pending: "Giving the medicine...", success: "Medicine given" },
+        () => sendJson(accessToken, `prescriptions/${prescription.id}/dispense`, "POST", {}));
       notify(result.message);
     } catch (error) {
       notify(error.message);
@@ -87,7 +89,8 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
     });
     if (!yes) return;
     try {
-      await queue.actions.recordVitals(patient.visitId, { ...vitals, notes: form.get("notes").trim() });
+      await runAction({ pending: "Saving the checkup..." },
+        () => queue.actions.recordVitals(patient.visitId, { ...vitals, notes: form.get("notes").trim() }));
     } catch (error) {
       return setFormError(error.message);
     }

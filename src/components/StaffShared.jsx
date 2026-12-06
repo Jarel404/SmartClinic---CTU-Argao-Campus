@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import headerLogo from "../assets/CTU Logo.png";
 import { confirmAction, confirmLogout } from "./ConfirmDialog";
+import { runAction } from "./ActionStatus";
 import { useClinicHours, useClinicQueue } from "./clinicApi";
 
 /* Pieces shared by the Admin, Secretary, Nurse and Doctor dashboards.
@@ -178,7 +179,9 @@ export function useStaffTools(token) {
           confirmLabel: where ? "Yes, send" : "Yes, move" });
     if (!yes) return false;
     try {
-      const result = await queue.actions.moveStage(patient.visitId, stage);
+      const result = await runAction(
+        stage === "Done" ? { pending: "Completing the visit...", success: "Visit completed" } : { pending: "Moving the patient...", success: "Patient moved" },
+        () => queue.actions.moveStage(patient.visitId, stage));
       notify(result.message);
     } catch (error) {
       notify(error.message);

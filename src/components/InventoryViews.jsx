@@ -1,3 +1,4 @@
+import { runAction } from "./ActionStatus";
 import { useState } from "react";
 import { Empty, FormEnd, Icon, SearchBox } from "./StaffShared";
 import { confirmAction } from "./ConfirmDialog";
@@ -132,23 +133,23 @@ export function MedicineModal({ mode, medicine, token, formError, setFormError, 
       if (mode === "restock") {
         const quantity = Number(form.get("quantity"));
         if (!Number.isInteger(quantity) || quantity < 1) throw new Error("Enter how many were added (1 or more).");
-        await sendJson(token, `medicines/${medicine.id}/restock`, "POST", {
+        await runAction({ pending: "Restocking...", success: "Stock added" }, () => sendJson(token, `medicines/${medicine.id}/restock`, "POST", {
           quantity, expiryDate: form.get("expiryDate"), note: form.get("note").trim(),
-        });
+        }));
         onSaved(`${quantity} ${medicine.name} added to stock.`);
       } else if (editing) {
-        await sendJson(token, `medicines/${medicine.id}`, "PATCH", {
+        await runAction({ pending: "Saving changes...", success: "Medicine updated" }, () => sendJson(token, `medicines/${medicine.id}`, "PATCH", {
           name: form.get("name").trim(), unit: form.get("unit").trim(), reorderLevel: Number(form.get("reorderLevel") || 0),
           expiryDate: form.get("expiryDate"), active: form.get("active") === "on",
-        });
+        }));
         onSaved(`${form.get("name").trim()} was updated.`);
       } else {
         const name = form.get("name").trim();
         if (!name) throw new Error("Enter the medicine name.");
-        await sendJson(token, "medicines", "POST", {
+        await runAction({ pending: "Adding the medicine...", success: "Medicine added" }, () => sendJson(token, "medicines", "POST", {
           name, unit: form.get("unit").trim() || "tablet", quantity: Number(form.get("quantity") || 0),
           reorderLevel: Number(form.get("reorderLevel") || 0), expiryDate: form.get("expiryDate"),
-        });
+        }));
         onSaved(`${name} was added to the medicine list.`);
       }
     } catch (error) {

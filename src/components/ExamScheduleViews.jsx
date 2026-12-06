@@ -1,3 +1,4 @@
+import { runAction } from "./ActionStatus";
 import { useEffect, useState } from "react";
 import { confirmAction } from "./ConfirmDialog";
 import { Empty } from "./StaffShared";
@@ -82,8 +83,8 @@ export function ExamSchedulePanel({ token }) {
     if (!yes) return;
     setBusy(true);
     try {
-      if (editing) await sendJson(token, `exam-schedules/${editing.id}`, "PUT", body);
-      else await sendJson(token, "exam-schedules", "POST", body);
+      if (editing) await runAction({ pending: "Saving the schedule...", success: "Schedule saved" }, () => sendJson(token, `exam-schedules/${editing.id}`, "PUT", body));
+      else await runAction({ pending: "Posting the schedule...", success: "Schedule posted" }, () => sendJson(token, "exam-schedules", "POST", body));
       setMessage({ text: editing ? "Schedule updated." : "Schedule posted. Students can see it now.", ok: true });
       setEditing(null);
       form.reset();
@@ -104,7 +105,7 @@ export function ExamSchedulePanel({ token }) {
     });
     if (!yes) return;
     try {
-      await sendJson(token, `exam-schedules/${item.id}`, "DELETE");
+      await runAction({ pending: "Removing the schedule...", success: "Schedule removed" }, () => sendJson(token, `exam-schedules/${item.id}`, "DELETE"));
       setMessage({ text: "Schedule removed.", ok: true });
       if (editing?.id === item.id) setEditing(null);
       reload();
