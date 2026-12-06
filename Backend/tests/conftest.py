@@ -221,7 +221,7 @@ def fake_database(monkeypatch):
 
     def find_active_visit(patient_id, visit_date):
         found = next((v for v in visits if v["patient_id"] == patient_id
-                      and v["visit_date"] == visit_date and v["stage"] != "Done"), None)
+                      and v["visit_date"] == visit_date and v["stage"] != "Done" and not v.get("removed")), None)
         return found["visit_id"] if found else None
 
     def create_visit(patient_id, visit_date, scheduled_time, reason, stage, registered_by, appointment_id=None):
@@ -234,11 +234,18 @@ def fake_database(monkeypatch):
         return visit["visit_id"]
 
     def get_visit(visit_id):
-        found = next((v for v in visits if v["visit_id"] == visit_id), None)
+        found = next((v for v in visits if v["visit_id"] == visit_id and not v.get("removed")), None)
         return visit_view(found) if found else None
 
+    def remove_visit(visit_id):
+        found = next((v for v in visits if v["visit_id"] == visit_id and not v.get("removed")), None)
+        if not found or found["stage"] != "Check-In" or any(x["visit_id"] == visit_id for x in vitals_rows):
+            return False
+        found["removed"] = True
+        return True
+
     def list_visits(visit_date):
-        return [visit_view(v) for v in visits if v["visit_date"] == visit_date]
+        return [visit_view(v) for v in visits if v["visit_date"] == visit_date and not v.get("removed")]
 
     def list_finished(id_number):
         return [visit_view(v) for v in reversed(visits) if v["stage"] == "Done"
@@ -298,7 +305,7 @@ def fake_database(monkeypatch):
         "get_profile": get_profile, "upsert_profile": upsert_profile,
         "find_active_visit": find_active_visit, "create_visit": create_visit, "get_visit": get_visit,
         "list_visits": list_visits, "list_finished_visits_for": list_finished, "update_visit": update_visit,
-        "set_stage": set_stage, "get_appointment": get_appointment, "add_vitals": add_vitals,
+        "set_stage": set_stage, "remove_visit": remove_visit, "get_appointment": get_appointment, "add_vitals": add_vitals,
         "list_vitals": list_vitals, "has_vitals": has_vitals, "add_consultation": add_consultation,
         "list_consultations": list_consultations, "add_activity": add_activity, "list_activity": list_activity,
     }.items():
@@ -455,15 +462,27 @@ def fake_database(monkeypatch):
         return True
 
     def doc_for_staff(types, status=None):
-        rows = [r for r in reversed(doc_rows) if r["type"] in types and (status is None or r["status"] == status)]
+        rows = [r for r in reversed(doc_rows) if r["type"] in types and (status is None or r["status"] == status)
+                and not r.get("hidden_staff")]
         return [doc_view(r) for r in rows]
 
     monkeypatch.setattr(document_repository, "get_request", lambda rid: next((doc_view(r) for r in doc_rows if r["id"] == rid), None))
     monkeypatch.setattr(document_repository, "create_request", doc_create)
     monkeypatch.setattr(document_repository, "has_pending", lambda idn, t: any(
         r["id_number"].lower() == idn.lower() and r["type"] == t and r["status"] == "pending" for r in doc_rows))
-    monkeypatch.setattr(document_repository, "list_for_patient", lambda idn: [doc_view(r) for r in reversed(doc_rows) if r["id_number"].lower() == idn.lower()])
+    monkeypatch.setattr(document_repository, "list_for_patient", lambda idn: [doc_view(r) for r in reversed(doc_rows) if r["id_number"].lower() == idn.lower() and not r.get("hidden_patient")])
     monkeypatch.setattr(document_repository, "list_for_staff", doc_for_staff)
+    def doc_hide(flag, request_id, id_number=None):
+        row = next((r for r in doc_rows if r["id"] == request_id), None)
+        if not row or row["status"] not in ("declined", "cancelled"):
+            return False
+        if id_number is not None and row["id_number"].lower() != id_number.lower():
+            return False
+        row[flag] = True
+        return True
+
+    monkeypatch.setattr(document_repository, "hide_for_patient", lambda rid, idn: doc_hide("hidden_patient", rid, idn))
+    monkeypatch.setattr(document_repository, "hide_for_staff", lambda rid: doc_hide("hidden_staff", rid))
     monkeypatch.setattr(document_repository, "resolve", doc_resolve)
     monkeypatch.setattr(document_repository, "cancel", doc_cancel)
     monkeypatch.setattr(document_repository, "get_attachment", lambda rid: next((

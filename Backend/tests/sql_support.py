@@ -130,6 +130,13 @@ def create_database() -> sqlite3.Connection:
         )
         block = block.replace("SYSUTCDATETIME()", "CURRENT_TIMESTAMP")
         database.execute(sqlglot.transpile(block, read="tsql", write="sqlite")[0])
+    # Part 9 of the script adds the "hidden" columns with ALTER TABLE.
+    part9 = script.split("Part 9:", 1)[1]
+    for table, column, kind, extra in re.findall(
+        r"ALTER TABLE dbo\.(\w+)\s+ADD (\w+) (\w+(?:\(\d+\))?)([^;]*);", part9, re.S
+    ):
+        default = " NOT NULL DEFAULT 0" if "NOT NULL" in extra else ""
+        database.execute(f"ALTER TABLE {table} ADD COLUMN {column} {'INTEGER' if kind == 'BIT' else 'TIMESTAMP'}{default}")
     for label, day, opens, closes in DEFAULT_HOURS:
         database.execute(
             "INSERT INTO clinic_hours (label, day_of_week, open_time, close_time) VALUES (?, ?, ?, ?)",

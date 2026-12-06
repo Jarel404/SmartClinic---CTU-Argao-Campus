@@ -89,6 +89,15 @@ def update_medicine(user: dict, medicine_id: int, request: MedicineUpdate) -> di
     return _medicine_json(repo.get_medicine(medicine_id))
 
 
+def remove_medicine(user: dict, medicine_id: int) -> dict:
+    current = repo.get_medicine(medicine_id)
+    if not current:
+        raise HTTPException(status_code=404, detail="Medicine not found.")
+    repo.remove_medicine(medicine_id)
+    clinic_repository.add_activity(f"{current['name']} was removed from the medicine list", user["role"], user["idNumber"])
+    return {"message": f"{current['name']} was removed from the medicine list."}
+
+
 def _expiry_text(item: dict) -> str:
     return item["expiry"].isoformat() if item["expiry"] else ""
 

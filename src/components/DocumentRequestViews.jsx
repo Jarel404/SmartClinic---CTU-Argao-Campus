@@ -324,6 +324,16 @@ export function PatientDocumentRequests({ token }) {
     catch (failure) { setProblem(failure.message); }
   };
 
+  const remove = async (item) => {
+    const yes = await confirmAction({
+      title: "Delete this request?", message: `It will be removed from your list. The clinic keeps its own record.`,
+      confirmLabel: "Yes, delete", cancelLabel: "Keep it", tone: "danger",
+    });
+    if (!yes) return;
+    try { await runAction({ pending: "Deleting...", success: "Request deleted" }, () => sendJson(token, `me/document-requests/${item.id}`, "DELETE")); reload(); }
+    catch (failure) { setProblem(failure.message); }
+  };
+
   return (
     <div className="dr-patient">
       <style>{css}</style>
@@ -382,6 +392,7 @@ export function PatientDocumentRequests({ token }) {
               <Details item={item} />
               <div className="dr-actions">
                 {item.status === "pending" && <button type="button" className="dr-btn red small" onClick={() => cancel(item)}>Cancel request</button>}
+                {(item.status === "declined" || item.status === "cancelled") && <button type="button" className="dr-btn red small" onClick={() => remove(item)}>Delete</button>}
                 {item.status === "issued" && item.hasFile && (
                   <DownloadButton token={token} path={`me/document-requests/${item.id}/file`} name={item.fileName} onError={setProblem} />
                 )}
@@ -486,6 +497,16 @@ export function StaffRequestsPanel({ token, role }) {
   const shown = all.filter((r) => (filter === "pending" ? r.status === "pending" : r.status !== "pending"));
   const pending = all.filter((r) => r.status === "pending").length;
 
+  const remove = async (item) => {
+    const yes = await confirmAction({
+      title: "Delete this request?", message: `It will be removed from your list. The patient and the clinic record keep it.`,
+      confirmLabel: "Yes, delete", cancelLabel: "Keep it", tone: "danger",
+    });
+    if (!yes) return;
+    try { await runAction({ pending: "Deleting...", success: "Request deleted" }, () => sendJson(token, `document-requests/${item.id}`, "DELETE")); reload(); }
+    catch (failure) { setNotice(failure.message); }
+  };
+
   return (
     <section className="ad-view ad-card ad-panel" key="requests">
       <style>{css}</style>
@@ -528,6 +549,7 @@ export function StaffRequestsPanel({ token, role }) {
                   <DownloadButton token={token} path={`document-requests/${item.id}/file`} name={item.fileName} onError={setNotice} />
                 )}
                 {item.status === "issued" && <button type="button" className="dr-btn ghost small" onClick={() => setSheet(item)}>View and print</button>}
+                {(item.status === "declined" || item.status === "cancelled") && <button type="button" className="dr-btn red small" onClick={() => remove(item)}>Delete</button>}
               </div>
             </li>
           ))}

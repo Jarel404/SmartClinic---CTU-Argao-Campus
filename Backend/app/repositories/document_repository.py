@@ -76,13 +76,13 @@ def has_pending(id_number: str, doc_type: str) -> bool:
 def list_for_patient(id_number: str) -> list[dict]:
     with closing(get_connection()) as connection:
         cursor = connection.cursor()
-        cursor.execute(_SELECT + " WHERE a.id_number = ? ORDER BY r.created_at DESC, r.request_id DESC", id_number)
+        cursor.execute(_SELECT + " WHERE a.id_number = ? AND r.hidden_by_patient = 0 ORDER BY r.created_at DESC, r.request_id DESC", id_number)
         return [_from_row(row) for row in cursor.fetchall()]
 
 
 def list_for_staff(types: list[str], status: str | None = None) -> list[dict]:
     marks = ", ".join("?" for _ in types)
-    sql = _SELECT + f" WHERE r.doc_type IN ({marks})"
+    sql = _SELECT + f" WHERE r.doc_type IN ({marks}) AND r.hidden_by_staff = 0"
     params: list = list(types)
     if status:
         sql += " AND r.status = ?"
@@ -128,6 +128,37 @@ def cancel(request_id: int, id_number: str) -> bool:
                   AND patient_id = (SELECT account_id FROM dbo.accounts WHERE id_number = ?)
                 """,
                 request_id, id_number,
+            )
+            return cursor.rowcount > 0
+
+
+def hide_for_patient(request_id: int, id_number: str) -> bool:
+    """The patient clears a finished request from their own list. The row is kept for the clinic."""
+    with closing(get_connection()) as connection:
+        with connection:
+            cursor = connection.cursor()
+            cursor.execute(
+                """
+                UPDATE dbo.document_requests SET hidden_by_patient = 1
+                WHERE request_id = ? AND status IN (N'declined', N'cancelled')
+                  AND patient_id = (SELECT account_id FROM dbo.accounts WHERE id_number = ?)
+                """,
+                request_id, id_number,
+            )
+            return cursor.rowcount > 0
+
+
+def hide_for_staff(request_id: int) -> bool:
+    """Staff clear a declined or cancelled request from their list. The patient still sees it."""
+    with closing(get_connection()) as connection:
+        with connection:
+            cursor = connection.cursor()
+            cursor.execute(
+                """
+                UPDATE dbo.document_requests SET hidden_by_staff = 1
+                WHERE request_id = ? AND status IN (N'declined', N'cancelled')
+                """,
+                request_id,
             )
             return cursor.rowcount > 0
 

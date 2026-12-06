@@ -230,7 +230,7 @@ def find_active_visit(patient_id: int, visit_date: str) -> int | None:
         cursor = connection.cursor()
         cursor.execute(
             "SELECT TOP 1 visit_id FROM dbo.visits "
-            "WHERE patient_id = ? AND visit_date = ? AND stage <> N'Done'",
+            "WHERE patient_id = ? AND visit_date = ? AND stage <> N'Done' AND removed_at IS NULL",
             patient_id, date.fromisoformat(visit_date),
         )
         row = cursor.fetchone()
@@ -268,7 +268,7 @@ def create_visit(
 def get_visit(visit_id: int) -> dict | None:
     with closing(get_connection()) as connection:
         cursor = connection.cursor()
-        cursor.execute(f"{_VISIT_SELECT} WHERE v.visit_id = ?", visit_id)
+        cursor.execute(f"{_VISIT_SELECT} WHERE v.visit_id = ? AND v.removed_at IS NULL", visit_id)
         row = cursor.fetchone()
         return _visit_from_row(row) if row else None
 
@@ -278,7 +278,7 @@ def list_visits(visit_date: str) -> list[dict]:
     with closing(get_connection()) as connection:
         cursor = connection.cursor()
         cursor.execute(
-            f"{_VISIT_SELECT} WHERE v.visit_date = ? ORDER BY v.checked_in_at, v.visit_id",
+            f"{_VISIT_SELECT} WHERE v.visit_date = ? AND v.removed_at IS NULL ORDER BY v.checked_in_at, v.visit_id",
             date.fromisoformat(visit_date),
         )
         return [_visit_from_row(row) for row in cursor.fetchall()]
@@ -290,7 +290,7 @@ def list_finished_visits_for(id_number: str) -> list[dict]:
         cursor = connection.cursor()
         cursor.execute(
             f"""{_VISIT_SELECT}
-            WHERE v.stage = N'Done'
+            WHERE v.stage = N'Done' AND v.removed_at IS NULL
               AND (p.id_number = ?
                    OR p.account_id = (SELECT account_id FROM dbo.accounts WHERE id_number = ?))
             ORDER BY v.visit_date DESC, v.visit_id DESC""",
@@ -319,6 +319,37 @@ def set_stage(visit_id: int, stage: str) -> None:
                 "WHERE visit_id = ?",
                 stage, stage, visit_id,
             )
+
+
+def remove_visit(visit_id: int) -> bool:
+    """Hides a patient who has not been seen yet. The row stays in the database.
+
+    Only a visit still at Check-In, with no vitals or consultation, can go. A booking that was
+    checked in becomes bookable-for-check-in again, so the patient is not lost.
+    """
+    with closing(get_connection()) as connection:
+        with connection:
+            cursor = connection.cursor()
+            cursor.execute(
+                """
+                UPDATE dbo.visits SET removed_at = SYSUTCDATETIME()
+                WHERE visit_id = ? AND removed_at IS NULL AND stage = N'Check-In'
+                  AND NOT EXISTS (SELECT 1 FROM dbo.vitals WHERE visit_id = ?)
+                  AND NOT EXISTS (SELECT 1 FROM dbo.consultations WHERE visit_id = ?)
+                """,
+                visit_id, visit_id, visit_id,
+            )
+            if cursor.rowcount == 0:
+                return False
+            cursor.execute(
+                """
+                UPDATE dbo.appointments SET status = N'booked'
+                WHERE status = N'checked_in'
+                  AND appointment_id = (SELECT appointment_id FROM dbo.visits WHERE visit_id = ?)
+                """,
+                visit_id,
+            )
+            return True
 
 
 def get_appointment(reference: str) -> dict | None:

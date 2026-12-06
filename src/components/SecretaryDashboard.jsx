@@ -44,6 +44,23 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken 
   const actionFor = (patient) =>
     patient.assigned === "Check-In" ? { label: "Send to nurse", onClick: () => moveTo(patient, "With Nurse") } : null;
 
+  // Only for someone who has not been seen yet. The visit is hidden, not erased from the record.
+  const removePatient = async (patient) => {
+    const yes = await confirmAction({
+      title: "Remove from the queue?",
+      message: `${patient.name} will be taken off today's queue. Use this for a mistake or someone who left before being seen.`,
+      confirmLabel: "Yes, remove", cancelLabel: "Keep", tone: "danger",
+    });
+    if (!yes) return;
+    try {
+      await runAction({ pending: "Removing from the queue...", success: "Removed from the queue" }, () => queue.actions.removeVisit(patient.visitId));
+    } catch (error) {
+      return notify(error.message);
+    }
+    close();
+    notify(`${patient.name} was removed from the queue`);
+  };
+
   const savePatient = async (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -222,6 +239,9 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken 
           <button type="button" className="save" disabled={!action} onClick={() => { action.onClick(); close(); }}>
             {action ? `${action.label} →` : "With the clinic team"}
           </button>
+          {patient.assigned === "Check-In" && (
+            <button type="button" className="danger" onClick={() => removePatient(patient)}>Remove from queue</button>
+          )}
         </div>
       </>
     );

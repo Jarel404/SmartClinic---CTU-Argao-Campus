@@ -38,6 +38,23 @@ export default function AdminDashboard({ currentUser, onLogout, accessToken }) {
   const onDuty = working.filter((m) => m.status !== 2).length;
   const doctorsOnDuty = working.filter((m) => m.role === "doctor" && m.status !== 2).length;
   const refreshMedicines = () => { medicineList.reload(); movementList.reload(); };
+
+  // Takes the medicine off every list. Old prescriptions and the stock history are kept.
+  const deleteMedicine = async (medicine) => {
+    const yes = await confirmAction({
+      title: `Delete ${medicine.name}?`,
+      message: "It will be removed from the medicine list and can no longer be prescribed. Past prescriptions and stock history are kept.",
+      confirmLabel: "Yes, delete", cancelLabel: "Keep it", tone: "danger",
+    });
+    if (!yes) return;
+    try {
+      await runAction({ pending: "Deleting the medicine...", success: "Medicine deleted" }, () => sendJson(accessToken, `medicines/${medicine.id}`, "DELETE"));
+    } catch (error) {
+      return notify(error.message);
+    }
+    refreshMedicines();
+    notify(`${medicine.name} was deleted`);
+  };
   const goTo = (next, nextFilter = "All") => {
     setView(next);
     setFilter(nextFilter);
@@ -301,7 +318,7 @@ export default function AdminDashboard({ currentUser, onLogout, accessToken }) {
 
       {view === "medicines" && (
         <MedicinesPanel medicines={medicineList.data?.medicines || []} movements={movementList.data?.movements || []}
-          error={medicineList.error} onAdd={() => open("medicine")} onEdit={(m) => open("medicine", m)} onRestock={(m) => open("restock", m)} />
+          error={medicineList.error} onAdd={() => open("medicine")} onEdit={(m) => open("medicine", m)} onRestock={(m) => open("restock", m)} onDelete={deleteMedicine} />
       )}
 
       {view === "documents" && (

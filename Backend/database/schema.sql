@@ -390,6 +390,21 @@ END
 GO
 
 /* ---------------------------------------------------------------------------
+   Part 9: "delete" hides a row but keeps it for the record
+   --------------------------------------------------------------------------- */
+
+IF COL_LENGTH(N'dbo.visits', N'removed_at') IS NULL ALTER TABLE dbo.visits ADD removed_at DATETIME2(3) NULL;
+GO
+IF COL_LENGTH(N'dbo.medicines', N'removed_at') IS NULL ALTER TABLE dbo.medicines ADD removed_at DATETIME2(3) NULL;
+GO
+IF COL_LENGTH(N'dbo.document_requests', N'hidden_by_patient') IS NULL
+    ALTER TABLE dbo.document_requests ADD hidden_by_patient BIT NOT NULL CONSTRAINT DF_docreq_hide_patient DEFAULT (0);
+GO
+IF COL_LENGTH(N'dbo.document_requests', N'hidden_by_staff') IS NULL
+    ALTER TABLE dbo.document_requests ADD hidden_by_staff BIT NOT NULL CONSTRAINT DF_docreq_hide_staff DEFAULT (0);
+GO
+
+/* ---------------------------------------------------------------------------
    Check: list every table that now exists
    --------------------------------------------------------------------------- */
 SELECT t.name AS table_name,

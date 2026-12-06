@@ -52,7 +52,7 @@ def list_medicines(include_inactive: bool = False) -> list[dict]:
         cursor.execute(
             f"""
             SELECT {_COLUMNS} FROM dbo.medicines
-            WHERE is_active = 1 OR ? = 1
+            WHERE removed_at IS NULL AND (is_active = 1 OR ? = 1)
             ORDER BY name
             """,
             1 if include_inactive else 0,
@@ -63,7 +63,7 @@ def list_medicines(include_inactive: bool = False) -> list[dict]:
 def get_medicine(medicine_id: int) -> dict | None:
     with closing(get_connection()) as connection:
         cursor = connection.cursor()
-        cursor.execute(f"SELECT {_COLUMNS} FROM dbo.medicines WHERE medicine_id = ?", medicine_id)
+        cursor.execute(f"SELECT {_COLUMNS} FROM dbo.medicines WHERE medicine_id = ? AND removed_at IS NULL", medicine_id)
         row = cursor.fetchone()
         return _medicine_from_row(row) if row else None
 
@@ -116,6 +116,26 @@ def update_medicine(
                     raise HTTPException(status_code=404, detail="Medicine not found.")
     except pyodbc.IntegrityError as error:
         raise _name_taken() from error
+
+
+def remove_medicine(medicine_id: int) -> bool:
+    """Takes a medicine off every list. Past prescriptions and stock history keep pointing at it.
+
+    The name is changed to free it, because medicine names are unique.
+    """
+    with closing(get_connection()) as connection:
+        with connection:
+            cursor = connection.cursor()
+            cursor.execute(
+                """
+                UPDATE dbo.medicines
+                SET removed_at = ?, is_active = 0, updated_at = ?,
+                    name = SUBSTRING(name, 1, 90) + N' [removed #' + CAST(medicine_id AS NVARCHAR(12)) + N']'
+                WHERE medicine_id = ? AND removed_at IS NULL
+                """,
+                _now(), _now(), medicine_id,
+            )
+            return cursor.rowcount > 0
 
 
 def restock(medicine_id: int, quantity: int, expiry: date | None, reason: str, created_by: str) -> None:

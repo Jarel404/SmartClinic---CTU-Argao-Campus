@@ -283,6 +283,19 @@ def edit_visit(user: dict, visit_id: int, request) -> dict:
     return {"message": f"{name}'s details were updated."}
 
 
+def remove_visit(user: dict, visit_id: int) -> dict:
+    visit = _visit_or_404(visit_id)
+    if visit["stage"] != "Check-In" or repo.has_vitals(visit_id) or repo.list_consultations([visit_id]):
+        raise HTTPException(
+            status_code=409,
+            detail=f"{visit['name']} has already been seen, so the visit is kept in the record.",
+        )
+    if not repo.remove_visit(visit_id):
+        raise HTTPException(status_code=409, detail="That patient can no longer be removed. Refresh the queue.")
+    _log(user, f"{visit['name']} was removed from the queue")
+    return {"message": f"{visit['name']} was removed from the queue."}
+
+
 # ------------------------------------------------------ moving along the path
 
 

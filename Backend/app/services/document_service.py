@@ -86,6 +86,12 @@ def cancel_mine(user: dict, request_id: int) -> dict:
     return _view(repo.get_request(request_id))
 
 
+def delete_mine(user: dict, request_id: int) -> dict:
+    if not repo.hide_for_patient(request_id, user["idNumber"]):
+        raise HTTPException(status_code=409, detail="Only your own cancelled or declined requests can be deleted.")
+    return {"message": "Request deleted."}
+
+
 # -------------------------------------------------------------------- staff
 def _types_for(role: str) -> list[str]:
     return ["excuse", "referral"] if role == "doctor" else ["excuse"]
@@ -99,6 +105,13 @@ def list_issued(user: dict) -> dict:
     """Printable documents. The secretary gets the document itself, never the patient's reason."""
     types = ["excuse", "referral"] if user["role"] in ("doctor", "secretary") else ["excuse"]
     return {"requests": [_view(item, with_reason=False) for item in repo.list_for_staff(types, "issued")]}
+
+
+def delete_for_staff(user: dict, request_id: int) -> dict:
+    _open_for(user, request_id)
+    if not repo.hide_for_staff(request_id):
+        raise HTTPException(status_code=409, detail="Only declined or cancelled requests can be deleted.")
+    return {"message": "Request deleted."}
 
 
 def _clean_pdf(attachment) -> tuple[str | None, bytes | None]:

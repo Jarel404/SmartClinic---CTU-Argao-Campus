@@ -62,6 +62,13 @@ def edit_visit(
     return clinic_service.edit_visit(user, visit_id, request)
 
 
+@router.delete("/clinic/visits/{visit_id}")
+def remove_visit(
+    visit_id: int = Path(..., ge=1), user: dict = Depends(_only("secretary"))
+) -> dict:
+    return clinic_service.remove_visit(user, visit_id)
+
+
 @router.post("/clinic/visits/{visit_id}/stage")
 def move_visit(
     visit_id: int = Path(..., ge=1),

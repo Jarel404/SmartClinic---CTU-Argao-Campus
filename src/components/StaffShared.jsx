@@ -889,6 +889,8 @@ body { margin: 0; }
 .ad .ad-error { padding:9px 12px; border-left:3px solid #c0392b; border-radius:6px; background:#fdf0ee; color:#8a2a1f; font-size:.8rem; animation:ad-shake .35s ease; }
 .ad-form-actions { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:6px; }
 .ad .ad-form-actions button { min-height:42px; border:1px solid #c7d6ea; border-radius:10px; background:#fff; color:var(--navy); font-weight:600; font-size:.84rem; }
+.ad .ad-form-actions .danger { grid-column:1 / -1; border-color:#efb2a8; background:#fff; color:#b3261e; }
+.ad .ad-form-actions .danger:hover { background:#fdf0ee; }
 .ad .ad-form-actions .save { border-color:var(--blue); background:var(--blue); color:#fff; }
 .ad-success { min-height:260px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; text-align:center; }
 .ad-success span { width:68px; height:68px; display:grid; place-items:center; border-radius:50%; background:var(--green); color:#fff; animation:ad-pop .5s ease; }

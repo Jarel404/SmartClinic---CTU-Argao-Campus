@@ -41,6 +41,11 @@ def edit_medicine(
     return inventory_service.update_medicine(user, medicine_id, request)
 
 
+@router.delete("/medicines/{medicine_id}")
+def delete_medicine(medicine_id: int = Path(..., ge=1), user: dict = Depends(_only("admin"))) -> dict:
+    return inventory_service.remove_medicine(user, medicine_id)
+
+
 @router.post("/medicines/{medicine_id}/restock")
 def restock_medicine(
     medicine_id: int = Path(..., ge=1),

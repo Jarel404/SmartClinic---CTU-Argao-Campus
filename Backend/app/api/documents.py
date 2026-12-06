@@ -40,6 +40,16 @@ def cancel_request(request_id: int = Path(..., ge=1), user: dict = Depends(_pati
     return document_service.cancel_mine(user, request_id)
 
 
+@router.delete("/me/document-requests/{request_id}")
+def delete_my_request(request_id: int = Path(..., ge=1), user: dict = Depends(_patient)) -> dict:
+    return document_service.delete_mine(user, request_id)
+
+
+@router.delete("/document-requests/{request_id}")
+def delete_request(request_id: int = Path(..., ge=1), user: dict = Depends(_answerer)) -> dict:
+    return document_service.delete_for_staff(user, request_id)
+
+
 @router.get("/document-requests")
 def staff_requests(user: dict = Depends(_answerer)) -> dict:
     return document_service.list_for_staff(user)

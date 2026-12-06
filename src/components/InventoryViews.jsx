@@ -20,6 +20,7 @@ const css = `
 .inv-flag { padding:2px 9px; border-radius:20px; font-size:.68rem; font-weight:700; background:#fff4d6; color:#7a5200; }
 .inv-flag.bad { background:#fdecec; color:#9b1c1c; }
 .inv-flag.ok { background:#e4f7ec; color:#14663a; }
+.inv-delete { color:#b3261e !important; }
 .inv-actions { display:flex; gap:10px; justify-content:flex-end; white-space:nowrap; }
 .inv-wrap { overflow-x:auto; }
 .inv-moves { list-style:none; margin:10px 0 0; padding:0; display:grid; gap:6px; font-size:.8rem; color:var(--navy); }
@@ -53,7 +54,7 @@ function stockFlags(m) {
   return flags;
 }
 
-export function MedicinesPanel({ medicines, movements, error, onAdd, onEdit, onRestock }) {
+export function MedicinesPanel({ medicines, movements, error, onAdd, onEdit, onRestock, onDelete }) {
   const [query, setQuery] = useState("");
   const [only, setOnly] = useState(false);
   const shown = medicines.filter((m) =>
@@ -91,6 +92,7 @@ export function MedicinesPanel({ medicines, movements, error, onAdd, onEdit, onR
                   <td><span className="inv-actions">
                     {m.active && <button type="button" className="ad-link" onClick={() => onRestock(m)}>Restock</button>}
                     <button type="button" className="ad-link" onClick={() => onEdit(m)}>Edit</button>
+                    {onDelete && <button type="button" className="ad-link inv-delete" onClick={() => onDelete(m)}>Delete</button>}
                   </span></td>
                 </tr>
               ))}
