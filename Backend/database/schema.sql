@@ -423,6 +423,51 @@ END
 GO
 
 /* ---------------------------------------------------------------------------
+   Part 11: too many wrong passwords lock the ID number for a while
+   --------------------------------------------------------------------------- */
+
+IF OBJECT_ID(N'dbo.login_throttle', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.login_throttle (
+        id_key          NVARCHAR(40) NOT NULL CONSTRAINT PK_login_throttle PRIMARY KEY,  -- the ID number, lower case
+        failed_count    INT NOT NULL CONSTRAINT DF_login_throttle_count DEFAULT (0),
+        last_failed_at  DATETIME2(3) NOT NULL,
+        locked_until    DATETIME2(3) NULL
+    );
+END
+GO
+
+/* ---------------------------------------------------------------------------
+   Part 12: medical clearance (nurse checks the requirements, doctor decides)
+   --------------------------------------------------------------------------- */
+
+IF OBJECT_ID(N'dbo.medical_clearances', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.medical_clearances (
+        clearance_id       INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_medical_clearances PRIMARY KEY,
+        patient_id         INT NOT NULL CONSTRAINT FK_clearances_patient REFERENCES dbo.accounts (account_id),
+        school_year        NVARCHAR(9) NOT NULL,                -- "2026-2027"
+        course             NVARCHAR(80) NULL,                   -- copied from the profile when it was opened
+        year_level         NVARCHAR(20) NULL,
+        requirement_group  NVARCHAR(20) NOT NULL,               -- general / food / marine
+        received           NVARCHAR(MAX) NOT NULL CONSTRAINT DF_clearances_received DEFAULT (N'[]'),  -- JSON list of items the nurse ticked
+        nurse_notes        NVARCHAR(300) NULL,
+        status             NVARCHAR(12) NOT NULL CONSTRAINT DF_clearances_status DEFAULT (N'screening')
+                           CONSTRAINT CK_clearances_status CHECK (status IN (N'screening', N'ready', N'issued')),
+        checked_by         INT NULL CONSTRAINT FK_clearances_nurse REFERENCES dbo.accounts (account_id),
+        sent_at            DATETIME2(3) NULL,
+        decision           NVARCHAR(20) NULL
+                           CONSTRAINT CK_clearances_decision CHECK (decision IS NULL OR decision IN (N'fit', N'fit_with_remarks', N'not_cleared')),
+        remarks            NVARCHAR(500) NULL,
+        decided_by         INT NULL CONSTRAINT FK_clearances_doctor REFERENCES dbo.accounts (account_id),
+        decided_at         DATETIME2(3) NULL,
+        created_at         DATETIME2(3) NOT NULL CONSTRAINT DF_clearances_created DEFAULT (SYSUTCDATETIME()),
+        CONSTRAINT UQ_clearances_patient_year UNIQUE (patient_id, school_year)
+    );
+END
+GO
+
+/* ---------------------------------------------------------------------------
    Check: list every table that now exists
    --------------------------------------------------------------------------- */
 SELECT t.name AS table_name,

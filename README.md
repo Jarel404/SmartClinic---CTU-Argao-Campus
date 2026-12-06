@@ -1,9 +1,10 @@
 # SmartClinic---CTU-Argao-Campus
 SmartClinic is a centralized digital system that helps university clinics manage consultations, appointments, medical records, medicine inventory, and follow-ups in one place, reducing waiting times and replacing manual paperwork.
 
-## Temporary login accounts
+## Demo login accounts (development only)
 
-The backend currently stores users in memory. Newly registered accounts and password changes are lost when the backend restarts.
+Accounts, login sessions and reset codes are stored in SQL Server. Run `python -m app.seed` inside `Backend` to
+create these demo accounts. **Do not seed them, or delete them, on a public deployment.**
 
 | Account | ID number | Password |
 | --- | --- | --- |
@@ -14,6 +15,9 @@ The backend currently stores users in memory. Newly registered accounts and pass
 | Doctor | `SC-DOCTOR-001` | `Staff123!` |
 
 Use the corresponding staff role on the login screen for staff accounts.
+
+After 5 wrong passwords within 15 minutes, that ID number is locked for 15 minutes (the answer is the same for ID
+numbers that do not exist).
 
 ## Password reset
 

@@ -1,8 +1,7 @@
 """Authentication for SmartClinic.
 
-Accounts are stored in SQL Server (see repositories/account_repository.py).
-Login sessions and password-reset codes are still kept in memory, so they are
-cleared when the backend restarts.
+Accounts, login sessions and password-reset codes are stored in SQL Server
+(see repositories/account_repository.py and session_repository.py).
 """
 
 import hashlib
@@ -28,6 +27,11 @@ RESET_WINDOW = 10 * MINUTE
 SESSION_TTL_SECONDS = 8 * 60 * MINUTE
 
 MAX_CODE_ATTEMPTS = 5
+
+# Wrong passwords: after this many in the window, the ID number is locked for a while.
+MAX_LOGIN_FAILURES = 5
+LOGIN_WINDOW = 15 * MINUTE
+LOGIN_LOCK = 15 * MINUTE
 
 # Sessions and reset codes are saved in SQL Server (dbo.user_sessions and
 # dbo.password_resets), so they survive a backend restart.
@@ -100,20 +104,41 @@ def register_user(
     return _public_profile(user)
 
 
+def _locked(until: datetime, now: float) -> HTTPException:
+    minutes = max(1, int((until.timestamp() - now + 59) // 60))
+    return HTTPException(
+        status_code=429,
+        detail=f"Too many wrong passwords. Try again in {minutes} minute{'s' if minutes != 1 else ''}.",
+        headers={"Retry-After": str(minutes * 60)},
+    )
+
+
 def authenticate_user(
     id_number: str, password: str, requested_role: str
 ) -> dict[str, object]:
-    user = account_repository.get_account_by_id(id_number)
-    if not user:
-        raise HTTPException(status_code=401, detail="ID number or password is incorrect.")
+    # The lock follows the ID number that was typed, whether or not it exists,
+    # so the answer never tells a stranger which ID numbers are real.
+    id_key = id_number.strip().lower()[:40]
+    now = time.time()
+    locked_until = session_repository.get_login_lock(id_key, _utc(now))
+    if locked_until:
+        raise _locked(locked_until, now)
 
-    password_hash = str(user.get("password_hash") or "")
+    user = account_repository.get_account_by_id(id_number)
+    password_hash = str((user or {}).get("password_hash") or "")
     password_ok = bool(
         password_hash
         and bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
     )
     if not password_ok:
+        now_dt = _utc(now)
+        became_locked = session_repository.record_login_failure(
+            id_key, now_dt, _utc(now - LOGIN_WINDOW), MAX_LOGIN_FAILURES, _utc(now + LOGIN_LOCK)
+        )
+        if became_locked:
+            raise _locked(_utc(now + LOGIN_LOCK), now)
         raise HTTPException(status_code=401, detail="ID number or password is incorrect.")
+    session_repository.clear_login_failures(id_key)
 
     if user.get("is_active", True) is False:
         raise HTTPException(

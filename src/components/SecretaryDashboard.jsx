@@ -5,6 +5,7 @@ import { useBookings } from "./bookingsApi";
 import { confirmAction } from "./ConfirmDialog";
 import { AnnouncementsPanel } from "./AnnouncementViews";
 import { ExamSchedulePanel } from "./ExamScheduleViews";
+import { IssuedClearancesPanel } from "./ClearanceViews";
 import { IssuedDocumentsPanel } from "./DocumentRequestViews";
 import {
   ActivityCard, FormEnd, Hero, HoursCard, MiniList, PATIENT_TYPES, PatientHeader, QuickActions, QueueView,
@@ -323,7 +324,12 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken 
 
       {view === "announcements" && <AnnouncementsPanel token={accessToken} />}
 
-      {view === "documents" && <IssuedDocumentsPanel token={accessToken} />}
+      {view === "documents" && (
+        <>
+          <IssuedDocumentsPanel token={accessToken} />
+          <IssuedClearancesPanel token={accessToken} />
+        </>
+      )}
 
       {view === "queue" && (
         <QueueView patients={patients} filter={filter} onFilter={setFilter} button={addButton}

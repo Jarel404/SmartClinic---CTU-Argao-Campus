@@ -19,10 +19,10 @@ const niceDate = (iso) =>
   iso ? new Date(`${String(iso).slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }) : "";
 const niceRange = (a, b) => (!a ? "" : !b || a === b ? niceDate(a) : `${niceDate(a)} to ${niceDate(b)}`);
 // The server sends UTC time without a zone; show it in Philippine time.
-const issuedDay = (iso) => (iso ? new Date(`${String(iso).replace(" ", "T").slice(0, 19)}Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "Asia/Manila" }) : "");
-const stamp = (iso) => (iso ? new Date(`${String(iso).replace(" ", "T").slice(0, 19)}Z`).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" }) : "");
+export const issuedDay = (iso) => (iso ? new Date(`${String(iso).replace(" ", "T").slice(0, 19)}Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "Asia/Manila" }) : "");
+export const stamp = (iso) => (iso ? new Date(`${String(iso).replace(" ", "T").slice(0, 19)}Z`).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" }) : "");
 
-const css = `
+export const css = `
 .dr-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
 .dr-head h3 { margin:0; font-size:1rem; color:#0c2d57; }
 .dr-btn { min-height:40px; padding:0 16px; border:0; border-radius:10px; background:#0b72e7; color:#fff; font:600 .84rem 'Poppins', system-ui, sans-serif; cursor:pointer; white-space:nowrap; }
@@ -175,7 +175,7 @@ function FileDrop({ file, onFile, onError }) {
   );
 }
 
-function Modal({ title, intro, onClose, children }) {
+export function Modal({ title, intro, onClose, children }) {
   const box = useRef(null);
   useEffect(() => {
     const before = document.activeElement;
@@ -197,11 +197,10 @@ function Modal({ title, intro, onClose, children }) {
   );
 }
 
-export function DocumentSheet({ doc, onClose }) {
-  const isExcuse = doc.type === "excuse";
-  const role = doc.handledRole === "doctor" ? "Clinic Doctor" : "Clinic Nurse";
+// The printable page: letterhead, Print and Close buttons. Used for every clinic document.
+export function SheetFrame({ label, title, reference, issued, onClose, children }) {
   return createPortal(
-    <div className="dr-sheet-wrap" role="dialog" aria-modal="true" aria-label={`${doc.typeLabel} ${doc.reference}`}>
+    <div className="dr-sheet-wrap" role="dialog" aria-modal="true" aria-label={label}>
       <style>{css}</style>
       <div className="dr-bar">
         <button type="button" className="dr-btn" onClick={() => window.print()}>Print</button>
@@ -217,8 +216,21 @@ export function DocumentSheet({ doc, onClose }) {
             <small>Medical Clinic</small>
           </div>
         </header>
-        <h1 className="dr-title">{doc.typeLabel}</h1>
-        <p className="dr-ref">Reference {doc.reference} · Issued {issuedDay(doc.handledAt)}</p>
+        <h1 className="dr-title">{title}</h1>
+        <p className="dr-ref">Reference {reference} · Issued {issued}</p>
+        {children}
+      </article>
+    </div>,
+    document.body,
+  );
+}
+
+export function DocumentSheet({ doc, onClose }) {
+  const isExcuse = doc.type === "excuse";
+  const role = doc.handledRole === "doctor" ? "Clinic Doctor" : "Clinic Nurse";
+  return (
+    <SheetFrame label={`${doc.typeLabel} ${doc.reference}`} title={doc.typeLabel} reference={doc.reference}
+      issued={issuedDay(doc.handledAt)} onClose={onClose}>
         <div className="dr-body">
           {isExcuse ? (
             <>
@@ -238,9 +250,7 @@ export function DocumentSheet({ doc, onClose }) {
         </div>
         <div className="dr-sign"><span><b>{doc.handledBy}</b><br />{role}</span></div>
         <p className="dr-valid">Valid only with the official stamp and signature of the CTU Argao Campus Medical Clinic.</p>
-      </article>
-    </div>,
-    document.body,
+    </SheetFrame>
   );
 }
 
@@ -267,7 +277,7 @@ function Details({ item, forStaff }) {
 
 // ------------------------------------------------------------------ patient
 // Reloads only the list it sits above, not the page.
-function RefreshButton({ onClick, busy }) {
+export function RefreshButton({ onClick, busy }) {
   return (
     <button type="button" className={`dr-btn ghost dr-refresh${busy ? " spinning" : ""}`} onClick={onClick} disabled={busy} aria-label="Refresh the list">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

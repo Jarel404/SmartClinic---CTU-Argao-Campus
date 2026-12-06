@@ -8,6 +8,7 @@ import { confirmAction } from "./ConfirmDialog";
 import { runAction } from "./ActionStatus";
 import { useApi } from "./clinicApi";
 import { MedicinePicker } from "./InventoryViews";
+import { DoctorClearancePanel, useWaitingClearances } from "./ClearanceViews";
 import { StaffRequestsPanel, usePendingRequests } from "./DocumentRequestViews";
 
 /* Doctor: consultations. Sees patients sent by the nurse, reads the checkup,
@@ -18,6 +19,7 @@ const TABS = [
   { key: "queue", label: "My patients", icon: "queue" },
   { key: "documents", label: "Records", icon: "file" },
   { key: "requests", label: "Requests", icon: "document" },
+  { key: "clearance", label: "Clearance", icon: "file" },
 ];
 const STAGE_KEYS = ["With Doctor", "Done"];
 const CHECKUP = "Initial checkup";
@@ -28,6 +30,7 @@ export default function DoctorDashboard({ currentUser, onLogout, accessToken }) 
   const { modal, success, formError, setSuccess, setFormError, open, close } = useModal();
   const [view, setView] = useState("dashboard");
   const pendingRequests = usePendingRequests(accessToken);
+  const waitingClearances = useWaitingClearances(accessToken);
   const [filter, setFilter] = useState("All");
   const [rows, setRows] = useState([]); // medicines picked from the stock list
   const stock = useApi(accessToken, "medicines", { every: 20000 });
@@ -156,7 +159,7 @@ export default function DoctorDashboard({ currentUser, onLogout, accessToken }) 
   const next = waiting[0];
 
   return (
-    <StaffShell user={currentUser} roleLabel="Doctor" tabs={TABS.map((t) => (t.key === "requests" ? { ...t, badge: pendingRequests } : t))} view={view} onView={goTo} onLogout={onLogout}
+    <StaffShell user={currentUser} roleLabel="Doctor" tabs={TABS.map((t) => (t.key === "requests" ? { ...t, badge: pendingRequests } : t.key === "clearance" ? { ...t, badge: waitingClearances } : t))} view={view} onView={goTo} onLogout={onLogout}
       modal={modalBody()} modalLabel={modal ? modalNames[modal.type] : ""} onCloseModal={close} toast={toast} notice={queue.error}>
 
       {view === "dashboard" && (
@@ -198,6 +201,8 @@ export default function DoctorDashboard({ currentUser, onLogout, accessToken }) 
       )}
 
       {view === "requests" && <StaffRequestsPanel token={accessToken} role="doctor" />}
+
+      {view === "clearance" && <DoctorClearancePanel token={accessToken} />}
 
       {view === "documents" && (
         <RecordsView kicker="Clinical records" title="Records" documents={documents}

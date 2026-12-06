@@ -184,3 +184,62 @@ def delete_reset(id_number: str) -> None:
                 """,
                 id_number.strip(),
             )
+
+
+# ---------------------------------------------------------------------------
+# Wrong-password lockout
+# ---------------------------------------------------------------------------
+
+
+def get_login_lock(id_key: str, now: datetime) -> datetime | None:
+    """When the lock on this ID number ends, or None if it is not locked."""
+    with closing(get_connection()) as connection:
+        cursor = connection.cursor()
+        cursor.execute("SELECT locked_until FROM dbo.login_throttle WHERE id_key = ?", id_key)
+        row = cursor.fetchone()
+        if not row or row[0] is None:
+            return None
+        until = row[0]
+        if isinstance(until, str):
+            until = datetime.fromisoformat(until)
+        if until.tzinfo is None:
+            until = until.replace(tzinfo=now.tzinfo)
+        return until if until > now else None
+
+
+def record_login_failure(id_key: str, now: datetime, window_start: datetime, max_failures: int, lock_until: datetime) -> bool:
+    """Counts a wrong password. Returns True when this one locks the ID number.
+
+    Failures older than the window are forgotten, so a few typos spread over a day never lock anyone.
+    """
+    with closing(get_connection()) as connection:
+        with connection:
+            cursor = connection.cursor()
+            cursor.execute("SELECT failed_count, last_failed_at FROM dbo.login_throttle WHERE id_key = ?", id_key)
+            row = cursor.fetchone()
+            count = 1
+            if row:
+                last = row[1]
+                if isinstance(last, str):
+                    last = datetime.fromisoformat(last)
+                if last.tzinfo is None:
+                    last = last.replace(tzinfo=window_start.tzinfo)
+                count = row[0] + 1 if last >= window_start else 1
+            locked = count >= max_failures
+            if row:
+                cursor.execute(
+                    "UPDATE dbo.login_throttle SET failed_count = ?, last_failed_at = ?, locked_until = ? WHERE id_key = ?",
+                    0 if locked else count, now, lock_until if locked else None, id_key,
+                )
+            else:
+                cursor.execute(
+                    "INSERT INTO dbo.login_throttle (id_key, failed_count, last_failed_at, locked_until) VALUES (?, ?, ?, ?)",
+                    id_key, 0 if locked else count, now, lock_until if locked else None,
+                )
+            return locked
+
+
+def clear_login_failures(id_key: str) -> None:
+    with closing(get_connection()) as connection:
+        with connection:
+            connection.cursor().execute("DELETE FROM dbo.login_throttle WHERE id_key = ?", id_key)

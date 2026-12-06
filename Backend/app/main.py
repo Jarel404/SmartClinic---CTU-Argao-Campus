@@ -9,6 +9,7 @@ from app.api.bookings import router as bookings_router
 from app.api.clinic import router as clinic_router
 from app.api.documents import router as documents_router
 from app.api.announcements import router as announcements_router
+from app.api.clearance import router as clearance_router
 from app.api.exam_schedule import router as exam_schedule_router
 from app.api.health import router as health_router
 from app.api.hours import router as hours_router
@@ -28,6 +29,7 @@ app.include_router(announcements_router, prefix="/api")
 app.include_router(auth_router, prefix="/api")
 app.include_router(admin_router, prefix="/api")
 app.include_router(bookings_router, prefix="/api")
+app.include_router(clearance_router, prefix="/api")
 app.include_router(clinic_router, prefix="/api")
 app.include_router(documents_router, prefix="/api")
 app.include_router(exam_schedule_router, prefix="/api")

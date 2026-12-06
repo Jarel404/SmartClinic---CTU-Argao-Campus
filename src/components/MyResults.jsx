@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PatientClearances } from "./ClearanceViews";
 import { PatientDocumentRequests } from "./DocumentRequestViews";
 
 /* "My Results", shown inside View Profile. Patients can only read it.
@@ -264,6 +265,7 @@ export default function MyResults({ visits = [], error = "", onBook, token }) {
         {tab === "documents" && (
           <div className="mr-card">
             {token && <PatientDocumentRequests token={token} />}
+            {token && <PatientClearances token={token} />}
             {documents.length === 0 && token ? null : documents.length === 0 ? (
               <Empty icon="file" title="No documents yet"
                 text="Papers issued to you by the clinic will be kept here.">

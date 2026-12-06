@@ -8,6 +8,7 @@ import { confirmAction } from "./ConfirmDialog";
 import { runAction } from "./ActionStatus";
 import { sendJson, useApi } from "./clinicApi";
 import { DispenseView } from "./InventoryViews";
+import { NurseClearancePanel } from "./ClearanceViews";
 import { StaffRequestsPanel, usePendingRequests } from "./DocumentRequestViews";
 
 /* Nurse: initial checkups. Receives patients from the secretary, records vital
@@ -19,6 +20,7 @@ const TABS = [
   { key: "documents", label: "Checkups", icon: "heart" },
   { key: "dispense", label: "Dispense", icon: "pill" },
   { key: "requests", label: "Requests", icon: "document" },
+  { key: "clearance", label: "Clearance", icon: "file" },
 ];
 const STAGE_KEYS = ["Check-In", "With Nurse", "With Doctor"];
 const CHECKUP = "Initial checkup";
@@ -219,6 +221,8 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
       )}
 
       {view === "requests" && <StaffRequestsPanel token={accessToken} role="nurse" />}
+
+      {view === "clearance" && <NurseClearancePanel token={accessToken} />}
 
       {view === "dispense" && (
         <DispenseView prescriptions={rx.data?.prescriptions || []} error={rx.error} onGive={give} busyId={givingId} />

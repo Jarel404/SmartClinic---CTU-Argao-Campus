@@ -360,7 +360,25 @@ def fake_database(monkeypatch):
     def delete_reset(id_number):
         resets.pop(id_number.strip().casefold(), None)
 
+    throttle: dict[str, dict] = {}
+
+    def get_login_lock(id_key, now):
+        found = throttle.get(id_key)
+        return found["locked_until"] if found and found["locked_until"] and found["locked_until"] > now else None
+
+    def record_login_failure(id_key, now, window_start, max_failures, lock_until):
+        found = throttle.get(id_key)
+        count = found["count"] + 1 if found and found["last"] >= window_start else 1
+        locked = count >= max_failures
+        throttle[id_key] = {"count": 0 if locked else count, "last": now, "locked_until": lock_until if locked else None}
+        return locked
+
+    def clear_login_failures(id_key):
+        throttle.pop(id_key, None)
+
     for name, function in {
+        "get_login_lock": get_login_lock, "record_login_failure": record_login_failure,
+        "clear_login_failures": clear_login_failures,
         "create_session": create_session, "get_session_user": get_session_user,
         "delete_session": delete_session, "delete_sessions_for_id_number": delete_for_id,
         "save_reset_code": save_reset_code, "get_reset": get_reset,
