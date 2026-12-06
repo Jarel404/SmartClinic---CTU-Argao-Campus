@@ -29,6 +29,10 @@ const css = `
 .dr-btn:hover { background:#095cb9; } .dr-btn:disabled { opacity:.6; cursor:default; }
 .dr-btn.ghost { border:1px solid #c7d6ea; background:#fff; color:#0c2d57; } .dr-btn.ghost:hover { background:#f1f6fd; }
 .dr-btn.red { border:1px solid #efb2a8; background:#fff; color:#b3261e; } .dr-btn.red:hover { background:#fdf0ee; }
+.dr-refresh svg { width:15px; height:15px; margin-right:6px; vertical-align:-3px; }
+.dr-refresh.spinning svg { animation:dr-turn .8s linear infinite; }
+@keyframes dr-turn { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .dr-refresh.spinning svg { animation:none; } }
 .dr-btn.small { min-height:34px; padding:0 12px; font-size:.8rem; }
 .dr-list { margin:0; padding:0; list-style:none; display:grid; gap:10px; }
 .dr-item { display:grid; gap:8px; padding:14px 16px; border:1px solid #dbe5f2; border-radius:14px; background:#fff; }
@@ -262,8 +266,20 @@ function Details({ item, forStaff }) {
 }
 
 // ------------------------------------------------------------------ patient
+// Reloads only the list it sits above, not the page.
+function RefreshButton({ onClick, busy }) {
+  return (
+    <button type="button" className={`dr-btn ghost dr-refresh${busy ? " spinning" : ""}`} onClick={onClick} disabled={busy} aria-label="Refresh the list">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M20 12a8 8 0 1 1-2.5-5.8" /><path d="M20 4v5h-5" />
+      </svg>
+      {busy ? "Refreshing..." : "Refresh"}
+    </button>
+  );
+}
+
 export function PatientDocumentRequests({ token }) {
-  const { data, error, reload } = useApi(token, "me/document-requests");
+  const { data, error, reload, refresh, refreshing } = useApi(token, "me/document-requests");
   const [open, setOpen] = useState(false);
   const [type, setType] = useState("excuse");
   const [problem, setProblem] = useState("");
@@ -313,12 +329,15 @@ export function PatientDocumentRequests({ token }) {
       <style>{css}</style>
       <div className="dr-head">
         <h3>Document requests</h3>
-        {!open && (
-          <button type="button" className="dr-btn" disabled={hasPending("excuse") && hasPending("referral")}
-            onClick={() => { setType(hasPending("excuse") ? "referral" : "excuse"); setOpen(true); setProblem(""); }}>
-            Request a document
-          </button>
-        )}
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <RefreshButton onClick={refresh} busy={refreshing} />
+          {!open && (
+            <button type="button" className="dr-btn" disabled={hasPending("excuse") && hasPending("referral")}
+              onClick={() => { setType(hasPending("excuse") ? "referral" : "excuse"); setOpen(true); setProblem(""); }}>
+              Request a document
+            </button>
+          )}
+        </div>
       </div>
       {error && <p className="dr-err" role="alert">{error}</p>}
 
@@ -458,7 +477,7 @@ export function usePendingRequests(token) {
 }
 
 export function StaffRequestsPanel({ token, role }) {
-  const { data, error, reload } = useApi(token, "document-requests", { every: 15000 });
+  const { data, error, reload, refresh, refreshing } = useApi(token, "document-requests", { every: 15000 });
   const [filter, setFilter] = useState("pending");
   const [action, setAction] = useState(null); // { item, mode }
   const [sheet, setSheet] = useState(null);
@@ -472,6 +491,7 @@ export function StaffRequestsPanel({ token, role }) {
       <style>{css}</style>
       <div className="ad-heading">
         <div><p className="ad-kicker">Patients ask, you answer</p><h1>Document requests</h1></div>
+        <RefreshButton onClick={refresh} busy={refreshing} />
       </div>
       <p className="ad-muted">
         {role === "doctor" ? "Excuse slips and referral letters." : "Excuse slips. Referral letters are answered by the doctor."} The patient's reason is private to you.
@@ -524,7 +544,7 @@ export function StaffRequestsPanel({ token, role }) {
 
 // ---------------------------------------------------------------- secretary
 export function IssuedDocumentsPanel({ token }) {
-  const { data, error } = useApi(token, "document-requests/issued", { every: 20000 });
+  const { data, error, refresh, refreshing } = useApi(token, "document-requests/issued", { every: 20000 });
   const [sheet, setSheet] = useState(null);
   const [notice, setNotice] = useState("");
   const [query, setQuery] = useState("");
@@ -537,6 +557,7 @@ export function IssuedDocumentsPanel({ token }) {
       <style>{css}</style>
       <div className="ad-heading">
         <div><p className="ad-kicker">Counter service</p><h1>Issued documents</h1></div>
+        <RefreshButton onClick={refresh} busy={refreshing} />
       </div>
       <p className="ad-muted">Documents already signed off by the nurse or doctor. Print one when the patient comes to the counter.</p>
       {error && <p className="ad-error" role="alert">{error}</p>}

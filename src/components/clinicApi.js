@@ -73,13 +73,15 @@ export function useMyVisits(token) {
 export function useApi(token, path, { every = 0, enabled = true } = {}) {
   const [state, setState] = useState({ data: null, loading: enabled, error: "" });
   const [tick, setTick] = useState(0);
+  const [refreshing, setRefreshing] = useState(false); // true only while a manual reload() is running
 
   useEffect(() => {
     if (!enabled || !token) return undefined;
     let active = true;
     staffRequest(token, path)
       .then((data) => active && setState({ data, loading: false, error: "" }))
-      .catch((error) => active && setState((prev) => ({ ...prev, loading: false, error: error.message })));
+      .catch((error) => active && setState((prev) => ({ ...prev, loading: false, error: error.message })))
+      .finally(() => { if (active) window.setTimeout(() => setRefreshing(false), 500); }); // short pause so the spinner is seen
     return () => { active = false; };
   }, [token, path, enabled, tick]);
 
@@ -90,7 +92,9 @@ export function useApi(token, path, { every = 0, enabled = true } = {}) {
   }, [every, enabled]);
 
   const reload = useCallback(() => setTick((n) => n + 1), []);
-  return { ...state, reload };
+  // Refresh button: reloads this one list and shows that it is working.
+  const refresh = useCallback(() => { setRefreshing(true); setTick((n) => n + 1); }, []);
+  return { ...state, reload, refresh, refreshing };
 }
 
 // Sends a change, then refreshes the lists that depend on it.
