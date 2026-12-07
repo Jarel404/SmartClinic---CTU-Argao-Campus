@@ -173,7 +173,6 @@ export default function LoginPage({ onLogin, onForgotPassword, onCreateAccount, 
         <div className="lg-forgot">
           <button type="button" className="au-link"
             onClick={() => {
-              if (!idNumber.trim()) return showError("Enter your ID number first.", "idNumber");
               run(onForgotPassword, idNumber.trim(), "Password reset is not connected yet.");
             }}>
             Forgot Password?

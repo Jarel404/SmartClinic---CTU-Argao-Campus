@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import AuthLayout, { Button, Field, Icon } from "./AuthLayout";
 
 // Change this if your Uvicorn server runs on a different port.
@@ -19,7 +19,7 @@ async function api(path, body) {
 }
 
 const TITLES = {
-  id: ["Forgot Password", "Enter your ID number to send a verification code"],
+  id: ["Forgot Password", "Enter your email or ID number to get a verification code"],
   otp: ["Enter Code", "Check your registered email for the code"],
   password: ["New Password", "Choose a password with at least 8 characters"],
   done: ["Password Updated", "You can now log in with your new password"],
@@ -27,7 +27,7 @@ const TITLES = {
 
 export default function ForgotPasswordPage({ idNumber: initialId = "", onBackToLogin }) {
   const [idNumber, setIdNumber] = useState(initialId);
-  const [step, setStep] = useState(initialId ? "otp" : "id");
+  const [step, setStep] = useState("id");
   const [otp, setOtp] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -36,6 +36,13 @@ export default function ForgotPasswordPage({ idNumber: initialId = "", onBackToL
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [beat, setBeat] = useState(0);
+  const [wait, setWait] = useState(0); // seconds until another code can be asked for
+
+  useEffect(() => {
+    if (wait <= 0) return undefined;
+    const timer = setTimeout(() => setWait((seconds) => seconds - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [wait]);
 
   const run = async (task) => {
     setBusy(true);
@@ -54,25 +61,19 @@ export default function ForgotPasswordPage({ idNumber: initialId = "", onBackToL
   const sendCode = (targetId = idNumber) =>
     run(async () => {
       const cleanId = (targetId || "").trim();
-      if (!cleanId) throw new Error("Please enter your ID number.");
+      if (!cleanId) throw new Error("Please enter your email or ID number.");
 
       const data = await api("forgot-password", { idNumber: cleanId });
       setOtp("");
       setStep("otp");
+      setWait(60);
+      const where = data.sentTo ? `Code sent to ${data.sentTo}.` : data.message;
       setMessage(
         data.demoOtp
-          ? `${data.message} (Code: ${data.demoOtp})`
-          : data.message
+          ? `${where} (Demo code: ${data.demoOtp})`
+          : `${where} Check your inbox and spam folder.`
       );
     });
-
-  // Send the first code when an ID number was already passed in from LoginPage.
-  const started = useRef(false);
-  useEffect(() => {
-    if (started.current || !initialId) return;
-    started.current = true;
-    sendCode(initialId);
-  }, [initialId]);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -144,9 +145,10 @@ export default function ForgotPasswordPage({ idNumber: initialId = "", onBackToL
             {step === "id" && (
               <Field
                 id="idNumber"
-                label="ID Number"
+                label="Email or ID Number"
                 icon="user"
-                placeholder="Enter your School or Staff ID"
+                autoComplete="username"
+                placeholder="Your email, or School or Staff ID"
                 value={idNumber}
                 onChange={type(setIdNumber)}
               />
@@ -204,8 +206,8 @@ export default function ForgotPasswordPage({ idNumber: initialId = "", onBackToL
 
           <div className="au-foot">
             {step === "otp" && (
-              <button type="button" className="au-link" disabled={busy} onClick={() => sendCode()}>
-                Resend code
+              <button type="button" className="au-link" disabled={busy || wait > 0} onClick={() => sendCode()}>
+                {wait > 0 ? `Resend code in ${wait}s` : "Resend code"}
               </button>
             )}
             <button type="button" className="au-link" onClick={backToLogin}>

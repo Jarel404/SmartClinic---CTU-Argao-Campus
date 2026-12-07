@@ -21,11 +21,15 @@ numbers that do not exist).
 
 ## Password reset
 
-The reset page asks for the ID number, sends a 6-digit code, then lets the user set a new password.
+The reset page asks for the account's email or ID number, emails a 6-digit code to the email saved on the account,
+then lets the user set a new password.
 
-- With `RESEND_API_KEY` set in `Backend/.env`, the code is emailed.
-- Without it, the API returns `demoOtp` in the response and the page shows the code, so you can test locally.
-- Set `DEMO_OTP` in `Backend/.env` if you want a fixed code during demos.
+- Set `SMTP_USER` and `SMTP_PASSWORD` in `Backend/.env` to send through Gmail (use an **App Password**, see
+  `Backend/.env.example`). `RESEND_API_KEY` works as an alternative.
+- With no mail service configured, nothing is sent and the email is printed in the backend console (development only).
+- The code is never returned by the API. Set `DEMO_OTP` only for demos: it fixes the code and shows it on the page.
+- The answer is the same whether or not the account exists. Each account can ask for 3 codes per hour, one per minute,
+  and 5 wrong codes cancel the code. A "password changed" email is sent after a reset.
 
 ## Booking API
 

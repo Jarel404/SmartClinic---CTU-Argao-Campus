@@ -139,24 +139,43 @@ def test_logout_and_expiry_remove_the_session(sql_db, monkeypatch):
     assert sql_db.execute("SELECT COUNT(*) FROM user_sessions").fetchone()[0] == 1
 
 
+def capture_mail(monkeypatch):
+    """Replaces the mail service: each sent email is saved as (to, subject, body)."""
+    from app.services import mailer
+
+    outbox = []
+
+    async def send(to_email, subject, body):
+        outbox.append((to_email, subject, body))
+        return True
+
+    monkeypatch.setattr(mailer, "send_email", send)
+    return outbox
+
+
 def test_password_reset_codes_are_hashed_limited_and_end_other_sessions(sql_db, monkeypatch):
     monkeypatch.setattr(auth_service, "DEMO_OTP", "")
-    monkeypatch.setattr(auth_service, "RESEND_API_KEY", "")
+    outbox = capture_mail(monkeypatch)
     client = TestClient(app)
     other_device = login(client, "user")
 
-    code = client.post("/api/forgot-password", json={"idNumber": IDS["user"]}).json()["demoOtp"]
+    reply = client.post("/api/forgot-password", json={"idNumber": IDS["user"]}).json()
+    assert "demoOtp" not in reply
+    code = outbox[-1][2].split("code is ")[1][:6]
     saved = sql_db.execute("SELECT otp_hash FROM password_resets").fetchone()[0]
     assert saved != code and len(saved) == 64
 
     # Five wrong guesses use up the code, even the right one fails afterwards.
-    for _ in range(5):
+    for _ in range(4):
         assert client.post("/api/verify-otp", json={"idNumber": IDS["user"], "otp": "000000"}).status_code == 400
+    last = client.post("/api/verify-otp", json={"idNumber": IDS["user"], "otp": "000000"})
+    assert last.status_code == 400 and "Too many" in last.json()["message"]
     locked = client.post("/api/verify-otp", json={"idNumber": IDS["user"], "otp": code})
-    assert locked.status_code == 400 and "Too many" in locked.json()["message"]
+    assert locked.status_code == 400
     assert sql_db.execute("SELECT COUNT(*) FROM password_resets").fetchone()[0] == 0
 
-    code = client.post("/api/forgot-password", json={"idNumber": IDS["user"]}).json()["demoOtp"]
+    client.post("/api/forgot-password", json={"idNumber": IDS["user"]})
+    code = outbox[-1][2].split("code is ")[1][:6]
     token = client.post("/api/verify-otp", json={"idNumber": IDS["user"], "otp": code}).json()["resetToken"]
     done = client.post("/api/reset-password", json={"idNumber": IDS["user"], "resetToken": token, "password": "BrandNew123!"})
     assert done.status_code == 200
@@ -165,3 +184,4 @@ def test_password_reset_codes_are_hashed_limited_and_end_other_sessions(sql_db, 
     # The same reset token cannot be used twice.
     again = client.post("/api/reset-password", json={"idNumber": IDS["user"], "resetToken": token, "password": "Another123!"})
     assert again.status_code == 400
+    assert "was changed" in outbox[-1][1]  # the owner is told about the change

@@ -163,6 +163,8 @@ def test_registered_account_can_log_in_and_duplicate_is_rejected():
 
 def test_password_reset_uses_id_number(monkeypatch):
     monkeypatch.setattr(auth_service, "DEMO_OTP", "123456")
+    from tests.test_staff import capture_mail
+    capture_mail(monkeypatch)
     client = TestClient(app)
     account = {
         "idNumber": "CTU-RESET-001",
@@ -215,24 +217,64 @@ def test_password_reset_uses_id_number(monkeypatch):
 
 
 def test_password_reset_does_not_disclose_unknown_ids(monkeypatch):
+    from tests.test_staff import capture_mail
+
     monkeypatch.setattr(auth_service, "DEMO_OTP", "")
-    monkeypatch.setattr(auth_service, "RESEND_API_KEY", "")
+    outbox = capture_mail(monkeypatch)
     client = TestClient(app)
 
-    known = client.post(
-        "/api/forgot-password",
-        json={"idNumber": "CTU-2026-0001"},
-    )
-    unknown = client.post(
-        "/api/forgot-password",
-        json={"idNumber": "CTU-UNKNOWN-9999"},
-    )
+    known = client.post("/api/forgot-password", json={"idNumber": "CTU-2026-0001"})
+    unknown = client.post("/api/forgot-password", json={"idNumber": "CTU-UNKNOWN-9999"})
 
-    assert known.status_code == 200
-    assert unknown.status_code == 200
-    assert known.json()["message"] == unknown.json()["message"]
-    assert "demoOtp" in known.json()
-    assert "demoOtp" in unknown.json()
+    assert known.status_code == 200 and unknown.status_code == 200
+    assert known.json() == unknown.json()
+    assert "demoOtp" not in known.json()
+    assert len(outbox) == 1  # only the real account got an email
+
+
+def test_password_reset_by_email_masks_it_and_limits_requests(monkeypatch):
+    from tests.test_staff import capture_mail
+
+    monkeypatch.setattr(auth_service, "DEMO_OTP", "")
+    outbox = capture_mail(monkeypatch)
+    now = [2_000_000.0]
+    monkeypatch.setattr(auth_service, "time", type("Clock", (), {"time": staticmethod(lambda: now[0])}))
+    client = TestClient(app)
+    client.post("/api/register", json={
+        "idNumber": "CTU-MAIL-001", "fullName": "Mail Patient", "email": "Mail.Patient@example.com",
+        "phone": "09115550000", "password": "OldPassword123!",
+    })
+
+    first = client.post("/api/forgot-password", json={"idNumber": "mail.patient@example.com"})
+    assert first.status_code == 200
+    assert first.json()["sentTo"] == "m***@example.com"
+    assert len(outbox) == 1 and outbox[0][0] == "mail.patient@example.com"
+    code = outbox[0][2].split("code is ")[1][:6]
+
+    # A second request within a minute is ignored, so the first code stays valid.
+    client.post("/api/forgot-password", json={"idNumber": "mail.patient@example.com"})
+    assert len(outbox) == 1
+
+    wrong = client.post("/api/verify-otp", json={"idNumber": "mail.patient@example.com", "otp": "000000"})
+    assert wrong.status_code == 400 and "4 attempt(s) left" in wrong.json()["message"]
+    verify = client.post("/api/verify-otp", json={"idNumber": "mail.patient@example.com", "otp": code})
+    token = verify.json()["resetToken"]
+    done = client.post("/api/reset-password", json={
+        "idNumber": "mail.patient@example.com", "resetToken": token, "password": "NewPassword123!",
+    })
+    assert done.status_code == 200
+    login = client.post("/api/login", json={"idNumber": "CTU-MAIL-001", "password": "NewPassword123!", "role": "user"})
+    assert login.status_code == 200
+
+    # Only three codes per hour for one account.
+    for _ in range(2):
+        now[0] += 61
+        assert client.post("/api/forgot-password", json={"idNumber": "CTU-MAIL-001"}).status_code == 200
+    now[0] += 61
+    blocked = client.post("/api/forgot-password", json={"idNumber": "CTU-MAIL-001"})
+    assert blocked.status_code == 429 and "Too many code requests" in blocked.json()["message"]
+    now[0] += 61 * 60
+    assert client.post("/api/forgot-password", json={"idNumber": "CTU-MAIL-001"}).status_code == 200
 
 
 def test_patient_profile_requires_login_and_can_be_updated():

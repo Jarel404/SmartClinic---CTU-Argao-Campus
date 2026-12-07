@@ -14,11 +14,11 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 import bcrypt
-import httpx
 from fastapi import HTTPException
 
-from app.core.config import DEMO_OTP, MAIL_FROM, RESEND_API_KEY
+from app.core.config import DEMO_OTP
 from app.repositories import account_repository, session_repository
+from app.services import mailer
 
 logger = logging.getLogger(__name__)
 
@@ -104,11 +104,16 @@ def register_user(
     return _public_profile(user)
 
 
-def _locked(until: datetime, now: float) -> HTTPException:
-    minutes = max(1, int((until.timestamp() - now + 59) // 60))
+def _epoch(moment: datetime) -> float:
+    """Seconds since 1970 for a UTC time kept without a time zone."""
+    return moment.replace(tzinfo=timezone.utc).timestamp()
+
+
+def _locked(until: datetime, now: float, what: str = "wrong passwords") -> HTTPException:
+    minutes = max(1, int((_epoch(until) - now + 59) // 60))
     return HTTPException(
         status_code=429,
-        detail=f"Too many wrong passwords. Try again in {minutes} minute{'s' if minutes != 1 else ''}.",
+        detail=f"Too many {what}. Try again in {minutes} minute{'s' if minutes != 1 else ''}.",
         headers={"Retry-After": str(minutes * 60)},
     )
 
@@ -187,64 +192,87 @@ def revoke_session(session: AuthenticatedSession) -> None:
 # ---------------------------------------------------------------------------
 
 
-async def _send_reset_email(to_email: str, otp: str) -> None:
-    if not RESEND_API_KEY:
-        raise HTTPException(status_code=502, detail="Could not send the code. Try again later.")
+RESET_REQUEST_LIMIT = 3  # codes per hour for one account
+RESET_REQUEST_WINDOW = 60 * MINUTE
+RESET_RESEND_GAP = 60  # seconds between two codes
 
-    try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            response = await client.post(
-                "https://api.resend.com/emails",
-                headers={"Authorization": f"Bearer {RESEND_API_KEY}"},
-                json={
-                    "from": MAIL_FROM,
-                    "to": [to_email],
-                    "subject": "Your SmartClinic password reset code",
-                    "text": (
-                        f"Your verification code is {otp}. It expires in 10 minutes.\n"
-                        "If you did not request this, ignore this email."
-                    ),
-                },
-            )
-        response.raise_for_status()
-    except httpx.HTTPError as error:
-        logger.warning("Email send failed: %s", error.__class__.__name__)
-        raise HTTPException(
-            status_code=502, detail="Could not send the code. Try again later."
-        ) from error
+GENERIC_SENT = "If that account is registered, a code has been sent to its email."
 
 
-async def request_password_reset(id_number: str) -> dict[str, str]:
-    user = account_repository.get_account_by_id(id_number)
+def _find_account(identifier: str) -> dict[str, str] | None:
+    """The account for an email address or an ID number."""
+    value = identifier.strip()
+    if "@" in value:
+        return account_repository.get_account_by_email(value)
+    return account_repository.get_account_by_id(value)
+
+
+def _mask_email(email: str) -> str:
+    name, _, domain = email.partition("@")
+    return f"{name[:1]}***@{domain}"
+
+
+async def request_password_reset(identifier: str) -> dict[str, str]:
+    """Sends a 6-digit code to the email saved on the account.
+
+    The answer is the same whether or not the account exists, and the code is
+    never put in the answer (except for the fixed DEMO_OTP used in demos).
+    """
+    typed = identifier.strip()
+    user = _find_account(typed)
     otp = DEMO_OTP or str(secrets.randbelow(900_000) + 100_000)
 
-    message = "If that ID number is registered, a code has been sent."
-    if not user:
-        if DEMO_OTP or not RESEND_API_KEY:
-            return {"message": message, "demoOtp": otp}
-        return {"message": message}
+    reply: dict[str, str] = {"message": GENERIC_SENT}
+    if "@" in typed:
+        reply["sentTo"] = _mask_email(typed)
+    if DEMO_OTP:
+        reply["demoOtp"] = otp
 
+    # Limit how many codes one account can ask for, so nobody can flood an inbox.
+    throttle_key = ("reset:" + (user["id_number"] if user else typed).lower())[:40]
     now = time.time()
+    locked_until = session_repository.get_login_lock(throttle_key, _utc(now))
+    if locked_until:
+        raise _locked(locked_until, now, "code requests")
+    if not user:
+        session_repository.record_login_failure(
+            throttle_key, _utc(now), _utc(now - RESET_REQUEST_WINDOW),
+            RESET_REQUEST_LIMIT, _utc(now + RESET_REQUEST_WINDOW),
+        )
+        return reply
+
+    # A second request right after the first is ignored, the first code still works.
+    existing = session_repository.get_reset(user["id_number"])
+    if existing and not existing.get("reset_token_hash"):
+        sent_at = _epoch(existing["expires_at"]) - RESET_WINDOW
+        if now - sent_at < RESET_RESEND_GAP:
+            return reply
+
+    session_repository.record_login_failure(
+        throttle_key, _utc(now), _utc(now - RESET_REQUEST_WINDOW),
+        RESET_REQUEST_LIMIT, _utc(now + RESET_REQUEST_WINDOW),
+    )
     session_repository.save_reset_code(
         user["id_number"], _sha256(otp), _utc(now + RESET_WINDOW), _utc(now)
     )
+    await mailer.send_email(
+        str(user["email"]),
+        "Your SmartClinic password reset code",
+        f"Hello {user.get('full_name') or ''},\n\n"
+        f"Your verification code is {otp}. It expires in 10 minutes.\n"
+        "If you did not ask for this, ignore this email. Your password stays the same.\n\n"
+        "SmartClinic - CTU Argao Clinic",
+    )
+    return reply
 
-    # Demo mode: no email service is configured, so return the code to the page.
-    is_patient = user["role"] == "user"
-    if DEMO_OTP or (not RESEND_API_KEY and is_patient):
-        return {"message": message, "demoOtp": otp}
-    if not RESEND_API_KEY:
-        return {"message": message}
 
-    await _send_reset_email(str(user["email"]), otp)
-    return {"message": message}
-
-
-def verify_password_reset(id_number: str, otp_value: str) -> dict[str, str]:
+def verify_password_reset(identifier: str, otp_value: str) -> dict[str, str]:
+    user = _find_account(identifier)
     now = _utc(time.time())
-    reset = session_repository.get_reset(id_number)
-    if not reset or now > reset["expires_at"]:
+    reset = session_repository.get_reset(user["id_number"]) if user else None
+    if not user or not reset or now > reset["expires_at"]:
         raise HTTPException(status_code=400, detail="Code expired. Request a new one.")
+    id_number = user["id_number"]
 
     if reset["attempts"] >= MAX_CODE_ATTEMPTS:
         session_repository.delete_reset(id_number)
@@ -254,7 +282,15 @@ def verify_password_reset(id_number: str, otp_value: str) -> dict[str, str]:
 
     if not hmac.compare_digest(_sha256(otp_value.strip()), reset["otp_hash"]):
         session_repository.add_failed_attempt(id_number)
-        raise HTTPException(status_code=400, detail="Incorrect or expired code.")
+        left = MAX_CODE_ATTEMPTS - reset["attempts"] - 1
+        if left <= 0:
+            session_repository.delete_reset(id_number)
+            raise HTTPException(
+                status_code=400, detail="Too many incorrect codes. Request a new one."
+            )
+        raise HTTPException(
+            status_code=400, detail=f"Incorrect code. {left} attempt(s) left."
+        )
 
     reset_token = secrets.token_hex(32)
     session_repository.mark_verified(
@@ -263,9 +299,9 @@ def verify_password_reset(id_number: str, otp_value: str) -> dict[str, str]:
     return {"resetToken": reset_token}
 
 
-def reset_password(id_number: str, reset_token: str, password: str) -> dict[str, str]:
-    reset = session_repository.get_reset(id_number)
-    user = account_repository.get_account_by_id(id_number)
+async def reset_password(identifier: str, reset_token: str, password: str) -> dict[str, str]:
+    user = _find_account(identifier)
+    reset = session_repository.get_reset(user["id_number"]) if user else None
     saved_hash = str(reset.get("reset_token_hash") or "") if reset else ""
 
     token_ok = bool(
@@ -284,4 +320,12 @@ def reset_password(id_number: str, reset_token: str, password: str) -> dict[str,
     session_repository.delete_reset(user["id_number"])
     # A new password signs the account out of every other device.
     session_repository.delete_sessions_for_id_number(user["id_number"])
+    await mailer.send_email(
+        str(user["email"]),
+        "Your SmartClinic password was changed",
+        f"Hello {user.get('full_name') or ''},\n\n"
+        "The password of your SmartClinic account was just changed.\n"
+        "If this was not you, ask the clinic staff for help right away.\n\n"
+        "SmartClinic - CTU Argao Clinic",
+    )
     return {"message": "Password updated."}

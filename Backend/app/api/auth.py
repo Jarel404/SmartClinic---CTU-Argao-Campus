@@ -93,5 +93,5 @@ def verify_otp(request: VerifyOtpRequest = Body(...)) -> dict[str, str]:
 
 
 @router.post("/reset-password")
-def update_password(request: ResetPasswordRequest = Body(...)) -> dict[str, str]:
-    return reset_password(request.id_number, request.reset_token, request.password)
+async def update_password(request: ResetPasswordRequest = Body(...)) -> dict[str, str]:
+    return await reset_password(request.id_number, request.reset_token, request.password)
