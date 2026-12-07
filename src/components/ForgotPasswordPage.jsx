@@ -36,6 +36,7 @@ export default function ForgotPasswordPage({ idNumber: initialId = "", onBackToL
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [beat, setBeat] = useState(0);
+  const [sentTo, setSentTo] = useState("");
   const [wait, setWait] = useState(0); // seconds until another code can be asked for
 
   useEffect(() => {
@@ -67,12 +68,9 @@ export default function ForgotPasswordPage({ idNumber: initialId = "", onBackToL
       setOtp("");
       setStep("otp");
       setWait(60);
-      const where = data.sentTo ? `Code sent to ${data.sentTo}.` : data.message;
-      setMessage(
-        data.demoOtp
-          ? `${where} (Demo code: ${data.demoOtp})`
-          : `${where} Check your inbox and spam folder.`
-      );
+      setSentTo(data.sentTo || "");
+      const tip = "Check your inbox and spam folder.";
+      setMessage(data.demoOtp ? `${tip} (Demo code: ${data.demoOtp})` : tip);
     });
 
   const handleSubmit = (e) => {
@@ -138,7 +136,13 @@ export default function ForgotPasswordPage({ idNumber: initialId = "", onBackToL
         <>
           <header className="au-head" key={step}>
             <h1>{TITLES[step][0]}</h1>
-            <p>{TITLES[step][1]}</p>
+            <p>
+              {step === "otp" && sentTo ? (
+                <>We sent a 6-digit code to <strong>{sentTo}</strong>. It expires in 10 minutes.</>
+              ) : (
+                TITLES[step][1]
+              )}
+            </p>
           </header>
 
           <form onSubmit={handleSubmit} noValidate key={`${step}-form`}>

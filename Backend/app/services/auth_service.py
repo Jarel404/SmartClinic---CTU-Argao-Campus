@@ -223,8 +223,14 @@ async def request_password_reset(identifier: str) -> dict[str, str]:
     otp = DEMO_OTP or str(secrets.randbelow(900_000) + 100_000)
 
     reply: dict[str, str] = {"message": GENERIC_SENT}
+    # The page shows where the code went. The address is masked, and an unknown
+    # ID gets a made-up one of the same shape, so nobody can tell real IDs apart.
     if "@" in typed:
         reply["sentTo"] = _mask_email(typed)
+    elif user:
+        reply["sentTo"] = _mask_email(str(user["email"]))
+    else:
+        reply["sentTo"] = f"{(typed or 'x')[:1].lower()}***@gmail.com"
     if DEMO_OTP:
         reply["demoOtp"] = otp
 

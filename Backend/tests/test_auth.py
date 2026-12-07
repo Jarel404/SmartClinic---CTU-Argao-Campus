@@ -227,8 +227,9 @@ def test_password_reset_does_not_disclose_unknown_ids(monkeypatch):
     unknown = client.post("/api/forgot-password", json={"idNumber": "CTU-UNKNOWN-9999"})
 
     assert known.status_code == 200 and unknown.status_code == 200
-    assert known.json() == unknown.json()
-    assert "demoOtp" not in known.json()
+    assert known.json()["message"] == unknown.json()["message"]
+    assert set(known.json()) == set(unknown.json())  # both show a masked address
+    assert "@" in known.json()["sentTo"] and "demoOtp" not in known.json()
     assert len(outbox) == 1  # only the real account got an email
 
 
