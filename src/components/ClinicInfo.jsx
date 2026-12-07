@@ -126,7 +126,7 @@ const css = `
 @media (prefers-reduced-motion: reduce) { .lp .ci-pulse path { animation: none; } }
 /* Compact spacing */
 .lp .hero { padding-block: 24px; }
-.lp .carousel { max-width: 440px; justify-self: center; }
+.lp .carousel { max-width: none; }
 .lp .ci { gap: 10px; }
 .lp .ci-banner.has-photo { min-height: 170px; }
 .lp .ci-content { padding: 14px 20px 34px; }

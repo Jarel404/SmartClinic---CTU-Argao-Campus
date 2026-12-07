@@ -247,7 +247,8 @@ body { margin: 0; }
 .lp .menu-btn { display: none; padding: 6px 14px; background: #fff; border: 1px solid var(--line); border-radius: 8px; color: var(--navy); }
 
 .lp .hero { background: var(--mist); padding-block: 48px; }
-.lp .hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px; align-items: center; }
+.lp .hero-grid { display: grid; grid-template-columns: minmax(0, 480px) minmax(0, 1fr); gap: 40px; align-items: center; }
+@media (max-width: 1100px) { .lp .hero-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; } }
 .lp .hours { margin-top: 24px; padding: 24px; background: #fff; border: 1px solid var(--line); border-radius: 14px; }
 .lp .day { padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--line); }
 .lp .day h3 { color: var(--blue-text); margin-bottom: 4px; }
@@ -303,6 +304,7 @@ body { margin: 0; }
   .lp .links { display: none; width: 100%; flex-direction: column; gap: 12px; padding-block: 10px 16px; }
   .lp .links.open { display: flex; }
   .lp .hero-grid { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .lp .carousel { max-width: 520px; justify-self: center; }
   .lp .tabs { grid-template-columns: repeat(2, 1fr); }
   .lp .facts, .lp .reqs { grid-template-columns: 1fr; }
 }
