@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { AnnouncementCard } from "./AnnouncementViews";
 import { ExamScheduleCard } from "./ExamScheduleViews";
-import clinicPhoto from "../assets/first.png";
+import clinicPhoto from "../assets/clinic.png";
+
+const bookingFiles = import.meta.glob("../assets/booking.{png,jpg,jpeg}", { eager: true, import: "default" });
+const bookingPhoto = Object.values(bookingFiles)[0];
 
 const SERVICE_HOURS = "Monday to Friday, 8:00 AM to 5:00 PM (no noon break)";
 
@@ -195,7 +198,7 @@ export default function ClinicServices({ onBook }) {
       <style>{css}</style>
 
       <div className="cs-top">
-        <div className="cs-cta">
+        <div className="cs-cta" style={bookingPhoto ? { "--photo": `url(${bookingPhoto})` } : undefined}>
           <span className="cs-cta-icon"><Icon name="calendar" size={26} /></span>
           <h3>Need to see the clinic?</h3>
           <p>Pick a day and time for a consultation or referral, so you don't have to wait in line.</p>
@@ -313,9 +316,9 @@ const css = `
 .lp .cs h4 svg { color: #0b72e7; }
 
 .lp .cs-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 18px; margin-bottom: 18px; }
-.lp .cs-cta { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 22px; border-radius: 18px; background: linear-gradient(145deg, #0c2d57, #0b72e7); color: #fff; }
-.lp .cs-cta h3 { margin: 0; color: #fff; font-size: 1.2rem; }
-.lp .cs .cs-cta p { margin: 0 0 6px; color: #dbe9fb; font-size: .9rem; line-height: 1.45; }
+.lp .cs-cta { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 22px; border-radius: 18px; background: linear-gradient(180deg, #0c2d5726 0%, #0c2d5785 40%, #0c2d57d1 100%), var(--photo, none) center / cover, #0c2d57; color: #fff; }
+.lp .cs-cta h3 { margin: 0; color: #fff; font-size: 1.2rem; text-shadow: 0 1px 8px #0c2d57; }
+.lp .cs .cs-cta p { margin: 0 0 6px; color: #eef5ff; font-size: .9rem; line-height: 1.45; text-shadow: 0 1px 6px #0c2d57; }
 .lp .cs-cta-icon { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px; background: #ffffff26; }
 .lp .cs-cta .cs-btn { margin-top: auto; background: #fff; color: #0867c9; }
 .lp .cs-cta .cs-btn:hover { background: #eaf3ff; }
