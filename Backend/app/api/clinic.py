@@ -39,6 +39,15 @@ def patient_photo(patient_id: int = Path(..., ge=1), user: dict = Depends(requir
     return clinic_service.queue_photo(patient_id)
 
 
+@router.get("/clinic/people/{id_number}/photo")
+def person_photo(
+    id_number: str = Path(..., min_length=1, max_length=50),
+    user: dict = Depends(_only("secretary", "nurse", "doctor")),
+) -> dict:
+    """Profile photo of someone with a request, clearance or visit (not for admin, who sees no patient data)."""
+    return clinic_service.person_photo(id_number)
+
+
 @router.get("/clinic/queue")
 def queue(user: dict = Depends(require_staff)) -> dict:
     """Today's shared queue. The secretary does not receive clinical records."""

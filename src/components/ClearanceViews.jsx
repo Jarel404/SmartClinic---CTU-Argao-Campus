@@ -2,6 +2,7 @@ import { useState } from "react";
 import { runAction } from "./ActionStatus";
 import { confirmAction } from "./ConfirmDialog";
 import { css as drCss, Modal, RefreshButton, SheetFrame, issuedDay, stamp } from "./DocumentRequestViews";
+import { PersonAvatar } from "./Avatars";
 import { Empty } from "./StaffShared";
 import { sendJson, useApi } from "./clinicApi";
 
@@ -205,7 +206,7 @@ export function NurseClearancePanel({ token }) {
         <ul className="dr-list">
           {shown.map((item) => (
             <li key={item.id} className="dr-item">
-              <div className="dr-top"><strong>{item.patientName} <small>{item.patientId}</small></strong><StatusChip item={item} /></div>
+              <div className="dr-top"><strong className="dr-who"><PersonAvatar token={token} idNumber={item.patientId} name={item.patientName} size={34} /><span>{item.patientName} <small>{item.patientId}</small></span></strong><StatusChip item={item} /></div>
               <Who item={item} />
               <Progress item={item} />
               {item.missing.length > 0 && item.status === "screening" && <p className="dr-line"><b>Still needed:</b> {item.missing.join(", ")}</p>}
@@ -331,7 +332,7 @@ export function DoctorClearancePanel({ token }) {
         <ul className="dr-list">
           {shown.map((item) => (
             <li key={item.id} className="dr-item">
-              <div className="dr-top"><strong>{item.patientName} <small>{item.patientId}</small></strong><StatusChip item={item} /></div>
+              <div className="dr-top"><strong className="dr-who"><PersonAvatar token={token} idNumber={item.patientId} name={item.patientName} size={34} /><span>{item.patientName} <small>{item.patientId}</small></span></strong><StatusChip item={item} /></div>
               <Who item={item} />
               {item.status === "ready"
                 ? <p className="dr-count mc-count">Sent {stamp(item.sentAt)} by {item.checkedBy || "the nurse"}</p>
@@ -380,7 +381,7 @@ export function IssuedClearancesPanel({ token }) {
         <ul className="dr-list">
           {shown.map((item) => (
             <li key={item.id} className="dr-item">
-              <div className="dr-top"><strong>{item.patientName} <small>{item.reference}</small></strong><StatusChip item={item} /></div>
+              <div className="dr-top"><strong className="dr-who"><PersonAvatar token={token} idNumber={item.patientId} name={item.patientName} size={34} /><span>{item.patientName} <small>{item.reference}</small></span></strong><StatusChip item={item} /></div>
               <Who item={item} />
               <p className="dr-line"><b>Issued</b> {stamp(item.decidedAt)} by {item.decidedBy}</p>
               <div className="dr-actions"><button type="button" className="dr-btn small" onClick={() => setSheet(item)}>View and print</button></div>

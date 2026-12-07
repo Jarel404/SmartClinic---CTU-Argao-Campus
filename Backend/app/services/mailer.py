@@ -61,7 +61,7 @@ async def send_email(to_email: str, subject: str, body: str) -> bool:
             await _send_resend(to_email, subject, body)
             return True
     except Exception as error:  # the caller must not reveal whether sending worked
-        logger.warning("Email send failed: %s", error.__class__.__name__)
+        logger.warning("Email send failed: %s: %s", error.__class__.__name__, str(error)[:200])
         return False
     logger.warning("No mail service configured. Email to %s: %s | %s", to_email, subject, body)
     return False

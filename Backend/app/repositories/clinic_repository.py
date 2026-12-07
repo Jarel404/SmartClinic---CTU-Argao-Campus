@@ -521,6 +521,30 @@ def list_activity(limit: int = 8) -> list[dict]:
         ]
 
 
+def get_photo_by_id_number(id_number: str, visit_date: str) -> str:
+    """The profile photo of an account, only if it has a visit today, a document request or a clearance."""
+    with closing(get_connection()) as connection:
+        cursor = connection.cursor()
+        cursor.execute(
+            """
+            SELECT p.photo_url
+            FROM dbo.accounts a
+            JOIN dbo.patients p ON p.account_id = a.account_id OR LOWER(p.id_number) = LOWER(a.id_number)
+            WHERE LOWER(a.id_number) = LOWER(?)
+              AND (
+                EXISTS (SELECT 1 FROM dbo.document_requests r WHERE r.patient_id = a.account_id)
+                OR EXISTS (SELECT 1 FROM dbo.medical_clearances c WHERE c.patient_id = a.account_id)
+                OR EXISTS (SELECT 1 FROM dbo.visits v WHERE v.patient_id = p.patient_id AND v.visit_date = ?)
+              )
+            """,
+            id_number.strip(), date.fromisoformat(visit_date),
+        )
+        for row in cursor.fetchall():
+            if row[0]:
+                return row[0]
+        return ""
+
+
 def get_queue_photo(patient_id: int, visit_date: str) -> str:
     """A patient's profile photo, only if they have a visit on this day."""
     with closing(get_connection()) as connection:

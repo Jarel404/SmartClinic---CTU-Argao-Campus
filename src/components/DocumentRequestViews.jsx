@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import ctuLogo from "../assets/CTU Logo.png";
 import { confirmAction } from "./ConfirmDialog";
+import { PersonAvatar } from "./Avatars";
 import { Empty } from "./StaffShared";
 import { sendJson, useApi } from "./clinicApi";
 
@@ -36,6 +37,7 @@ export const css = `
 .dr-btn.small { min-height:34px; padding:0 12px; font-size:.8rem; }
 .dr-list { margin:0; padding:0; list-style:none; display:grid; gap:10px; }
 .dr-item { display:grid; gap:8px; padding:14px 16px; border:1px solid #dbe5f2; border-radius:14px; background:#fff; }
+.dr-who { display:flex; align-items:center; gap:10px; }
 .dr-top { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
 .dr-top strong { color:#0c2d57; font-size:.92rem; }
 .dr-top small { color:#5b6b80; font-size:.76rem; }
@@ -254,10 +256,15 @@ export function DocumentSheet({ doc, onClose }) {
   );
 }
 
-function Details({ item, forStaff }) {
+function Details({ item, forStaff, token }) {
   return (
     <>
-      {forStaff && <p className="dr-line"><b>{item.patientName}</b> · ID {item.patientId}</p>}
+      {forStaff && (
+        <p className="dr-line dr-who">
+          <PersonAvatar token={token} idNumber={item.patientId} name={item.patientName} size={34} />
+          <span><b>{item.patientName}</b> · ID {item.patientId}</span>
+        </p>
+      )}
       {item.type === "excuse" && item.absentFrom && (
         <p className="dr-line"><b>Absent:</b> {niceRange(item.absentFrom, item.absentTo)}</p>
       )}
@@ -545,7 +552,7 @@ export function StaffRequestsPanel({ token, role }) {
                 <strong>{item.typeLabel} <small>{item.reference}</small></strong>
                 <span><span className={`dr-chip ${item.status}`}>{STATUS[item.status]}</span> <small>{stamp(item.requestedAt)}</small></span>
               </div>
-              <Details item={item} forStaff />
+              <Details item={item} forStaff token={token} />
               {item.type === "referral" && item.status === "pending" && !item.hasVisit && (
                 <p className="dr-warn">No clinic visit on record for this patient. You may ask them to come in for an assessment first.</p>
               )}
@@ -611,7 +618,7 @@ export function IssuedDocumentsPanel({ token }) {
                 <strong>{item.typeLabel} <small>{item.reference}</small></strong>
                 <small>Issued {stamp(item.handledAt)} by {item.handledBy}</small>
               </div>
-              <Details item={item} forStaff />
+              <Details item={item} forStaff token={token} />
               <div className="dr-actions">
                 {item.hasFile && <DownloadButton token={token} path={`document-requests/${item.id}/file`} name={item.fileName} onError={setNotice} />}
                 <button type="button" className={`dr-btn small${item.hasFile ? " ghost" : ""}`} onClick={() => setSheet(item)}>View and print</button>

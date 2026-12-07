@@ -1,0 +1,267 @@
+diff --git a/Backend/app/api/clinic.py b/Backend/app/api/clinic.py
+index 55d19f3..a7873e2 100644
+--- a/Backend/app/api/clinic.py
++++ b/Backend/app/api/clinic.py
+@@ -39,6 +39,15 @@ def patient_photo(patient_id: int = Path(..., ge=1), user: dict = Depends(requir
+     return clinic_service.queue_photo(patient_id)
+ 
+ 
++@router.get("/clinic/people/{id_number}/photo")
++def person_photo(
++    id_number: str = Path(..., min_length=1, max_length=50),
++    user: dict = Depends(_only("secretary", "nurse", "doctor")),
++) -> dict:
++    """Profile photo of someone with a request, clearance or visit (not for admin, who sees no patient data)."""
++    return clinic_service.person_photo(id_number)
++
++
+ @router.get("/clinic/queue")
+ def queue(user: dict = Depends(require_staff)) -> dict:
+     """Today's shared queue. The secretary does not receive clinical records."""
+diff --git a/Backend/app/repositories/clinic_repository.py b/Backend/app/repositories/clinic_repository.py
+index 8caa0a8..80b0912 100644
+--- a/Backend/app/repositories/clinic_repository.py
++++ b/Backend/app/repositories/clinic_repository.py
+@@ -521,6 +521,30 @@ def list_activity(limit: int = 8) -> list[dict]:
+         ]
+ 
+ 
++def get_photo_by_id_number(id_number: str, visit_date: str) -> str:
++    """The profile photo of an account, only if it has a visit today, a document request or a clearance."""
++    with closing(get_connection()) as connection:
++        cursor = connection.cursor()
++        cursor.execute(
++            """
++            SELECT p.photo_url
++            FROM dbo.accounts a
++            JOIN dbo.patients p ON p.account_id = a.account_id OR LOWER(p.id_number) = LOWER(a.id_number)
++            WHERE LOWER(a.id_number) = LOWER(?)
++              AND (
++                EXISTS (SELECT 1 FROM dbo.document_requests r WHERE r.patient_id = a.account_id)
++                OR EXISTS (SELECT 1 FROM dbo.medical_clearances c WHERE c.patient_id = a.account_id)
++                OR EXISTS (SELECT 1 FROM dbo.visits v WHERE v.patient_id = p.patient_id AND v.visit_date = ?)
++              )
++            """,
++            id_number.strip(), date.fromisoformat(visit_date),
++        )
++        for row in cursor.fetchall():
++            if row[0]:
++                return row[0]
++        return ""
++
++
+ def get_queue_photo(patient_id: int, visit_date: str) -> str:
+     """A patient's profile photo, only if they have a visit on this day."""
+     with closing(get_connection()) as connection:
+diff --git a/Backend/app/services/clinic_service.py b/Backend/app/services/clinic_service.py
+index cf85eb6..b004e6e 100644
+--- a/Backend/app/services/clinic_service.py
++++ b/Backend/app/services/clinic_service.py
+@@ -449,6 +449,14 @@ def my_visits(user: dict) -> dict:
+     return {"visits": result}
+ 
+ 
++def person_photo(id_number: str) -> dict:
++    """Profile photo for the lists of document requests and clearances (staff only)."""
++    photo = repo.get_photo_by_id_number(id_number, _today())
++    if not photo:
++        raise HTTPException(status_code=404, detail="No photo for this person.")
++    return {"photoUrl": photo}
++
++
+ def queue_photo(patient_id: int) -> dict:
+     """The profile photo of someone in today's clinic, for the avatars in the queue."""
+     photo = repo.get_queue_photo(patient_id, _today())
+diff --git a/Backend/app/services/mailer.py b/Backend/app/services/mailer.py
+index 25fc99f..5dd1160 100644
+--- a/Backend/app/services/mailer.py
++++ b/Backend/app/services/mailer.py
+@@ -61,7 +61,7 @@ async def send_email(to_email: str, subject: str, body: str) -> bool:
+             await _send_resend(to_email, subject, body)
+             return True
+     except Exception as error:  # the caller must not reveal whether sending worked
+-        logger.warning("Email send failed: %s", error.__class__.__name__)
++        logger.warning("Email send failed: %s: %s", error.__class__.__name__, str(error)[:200])
+         return False
+     logger.warning("No mail service configured. Email to %s: %s | %s", to_email, subject, body)
+     return False
+diff --git a/Backend/tests/test_sql_queries.py b/Backend/tests/test_sql_queries.py
+index 6775775..3ef75b7 100644
+--- a/Backend/tests/test_sql_queries.py
++++ b/Backend/tests/test_sql_queries.py
+@@ -148,3 +148,30 @@ def test_queue_photo_flag_and_photo_route_run_on_real_sql(sql_db):
+     got = client.get(f"/api/clinic/patients/{entries['Demo Patient']['patientId']}/photo", headers=nurse)
+     assert got.status_code == 200 and got.json() == {"photoUrl": photo}
+     assert client.get(f"/api/clinic/patients/{entries['Walk In Person']['patientId']}/photo", headers=nurse).status_code == 404
++
++
++def test_photo_by_id_number_for_document_requests_and_clearances(sql_db):
++    """Staff lists show the patient's photo, found by ID number, but only for people with a request or clearance."""
++    client = TestClient(app)
++    nurse, secretary, patient = login(client, "nurse"), login(client, "secretary"), login(client, "user")
++    admin = login(client, "admin")
++    url = "/api/clinic/people/CTU-2026-0001/photo"
++    photo = "data:image/png;base64,iVBORw0KGgo="
++    assert client.patch("/api/me/profile", json={**PROFILE, "photoUrl": photo}, headers=patient).status_code == 200
++
++    # No request, clearance or visit yet: the photo stays private.
++    assert client.get(url, headers=nurse).status_code == 404
++
++    today = date.today().isoformat()
++    body = {"type": "excuse", "reason": "I had a fever and could not attend.", "absentFrom": today, "absentTo": today}
++    assert client.post("/api/me/document-requests", json=body, headers=patient).status_code == 201
++    got = client.get(url, headers=nurse)
++    assert got.status_code == 200 and got.json() == {"photoUrl": photo}
++    assert client.get(url.replace("CTU-2026-0001", "ctu-2026-0001"), headers=secretary).status_code == 200  # any letter case
++    assert client.get(url, headers=admin).status_code == 403   # admin sees no patient data
++    assert client.get(url).status_code == 401
++    assert client.get("/api/clinic/people/CTU-NOBODY/photo", headers=nurse).status_code == 404
++
++    # A person with a request but no photo gets a 404 (the page then shows the default avatar).
++    client.patch("/api/me/profile", json={**PROFILE, "photoUrl": ""}, headers=patient)
++    assert client.get(url, headers=nurse).status_code == 404
+diff --git a/src/components/Avatars.jsx b/src/components/Avatars.jsx
+index 5ce964a..2af80c7 100644
+--- a/src/components/Avatars.jsx
++++ b/src/components/Avatars.jsx
+@@ -4,6 +4,45 @@
+    picture when there is none. AvatarStack is the overlapping row of avatars
+    with a count ("3 people waiting at check-in") used on every queue. */
+ 
++import { useEffect, useState } from "react";
++import { staffRequest } from "./bookingsApi";
++
++// Photos for lists that only know the ID number (document requests, clearances).
++// Each photo is fetched once and kept for 2 minutes, so a changed picture shows up soon.
++const KEEP_MS = 120000;
++const kept = new Map(); // id -> { url, at }
++const asking = new Map(); // id -> Promise
++
++function fetchPhoto(token, idNumber) {
++  const hit = kept.get(idNumber);
++  if (hit && Date.now() - hit.at < KEEP_MS) return Promise.resolve(hit.url);
++  if (!asking.has(idNumber)) {
++    asking.set(
++      idNumber,
++      staffRequest(token, `clinic/people/${encodeURIComponent(idNumber)}/photo`)
++        .then((data) => data.photoUrl || "")
++        .catch(() => "")
++        .then((url) => {
++          kept.set(idNumber, { url, at: Date.now() });
++          asking.delete(idNumber);
++          return url;
++        })
++    );
++  }
++  return asking.get(idNumber);
++}
++
++// The patient's photo (or the default picture) found by ID number.
++export function PersonAvatar({ token, idNumber, name, size = 40 }) {
++  const [photo, setPhoto] = useState(() => kept.get(idNumber)?.url || "");
++  useEffect(() => {
++    let alive = true;
++    if (token && idNumber) fetchPhoto(token, idNumber).then((url) => alive && setPhoto(url));
++    return () => { alive = false; };
++  }, [token, idNumber]);
++  return <PatientAvatar patient={{ name, photo }} size={size} />;
++}
++
+ export function PatientAvatar({ patient, size = 40 }) {
+   return (
+     <span className="pav" style={{ "--s": `${size}px` }} title={patient.name} aria-hidden="true">
+diff --git a/src/components/ClearanceViews.jsx b/src/components/ClearanceViews.jsx
+index eb47969..87b7646 100644
+--- a/src/components/ClearanceViews.jsx
++++ b/src/components/ClearanceViews.jsx
+@@ -2,6 +2,7 @@ import { useState } from "react";
+ import { runAction } from "./ActionStatus";
+ import { confirmAction } from "./ConfirmDialog";
+ import { css as drCss, Modal, RefreshButton, SheetFrame, issuedDay, stamp } from "./DocumentRequestViews";
++import { PersonAvatar } from "./Avatars";
+ import { Empty } from "./StaffShared";
+ import { sendJson, useApi } from "./clinicApi";
+ 
+@@ -205,7 +206,7 @@ export function NurseClearancePanel({ token }) {
+         <ul className="dr-list">
+           {shown.map((item) => (
+             <li key={item.id} className="dr-item">
+-              <div className="dr-top"><strong>{item.patientName} <small>{item.patientId}</small></strong><StatusChip item={item} /></div>
++              <div className="dr-top"><strong className="dr-who"><PersonAvatar token={token} idNumber={item.patientId} name={item.patientName} size={34} /><span>{item.patientName} <small>{item.patientId}</small></span></strong><StatusChip item={item} /></div>
+               <Who item={item} />
+               <Progress item={item} />
+               {item.missing.length > 0 && item.status === "screening" && <p className="dr-line"><b>Still needed:</b> {item.missing.join(", ")}</p>}
+@@ -331,7 +332,7 @@ export function DoctorClearancePanel({ token }) {
+         <ul className="dr-list">
+           {shown.map((item) => (
+             <li key={item.id} className="dr-item">
+-              <div className="dr-top"><strong>{item.patientName} <small>{item.patientId}</small></strong><StatusChip item={item} /></div>
++              <div className="dr-top"><strong className="dr-who"><PersonAvatar token={token} idNumber={item.patientId} name={item.patientName} size={34} /><span>{item.patientName} <small>{item.patientId}</small></span></strong><StatusChip item={item} /></div>
+               <Who item={item} />
+               {item.status === "ready"
+                 ? <p className="dr-count mc-count">Sent {stamp(item.sentAt)} by {item.checkedBy || "the nurse"}</p>
+@@ -380,7 +381,7 @@ export function IssuedClearancesPanel({ token }) {
+         <ul className="dr-list">
+           {shown.map((item) => (
+             <li key={item.id} className="dr-item">
+-              <div className="dr-top"><strong>{item.patientName} <small>{item.reference}</small></strong><StatusChip item={item} /></div>
++              <div className="dr-top"><strong className="dr-who"><PersonAvatar token={token} idNumber={item.patientId} name={item.patientName} size={34} /><span>{item.patientName} <small>{item.reference}</small></span></strong><StatusChip item={item} /></div>
+               <Who item={item} />
+               <p className="dr-line"><b>Issued</b> {stamp(item.decidedAt)} by {item.decidedBy}</p>
+               <div className="dr-actions"><button type="button" className="dr-btn small" onClick={() => setSheet(item)}>View and print</button></div>
+diff --git a/src/components/DocumentRequestViews.jsx b/src/components/DocumentRequestViews.jsx
+index e45058a..87afb8a 100644
+--- a/src/components/DocumentRequestViews.jsx
++++ b/src/components/DocumentRequestViews.jsx
+@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
+ import { createPortal } from "react-dom";
+ import ctuLogo from "../assets/CTU Logo.png";
+ import { confirmAction } from "./ConfirmDialog";
++import { PersonAvatar } from "./Avatars";
+ import { Empty } from "./StaffShared";
+ import { sendJson, useApi } from "./clinicApi";
+ 
+@@ -36,6 +37,7 @@ export const css = `
+ .dr-btn.small { min-height:34px; padding:0 12px; font-size:.8rem; }
+ .dr-list { margin:0; padding:0; list-style:none; display:grid; gap:10px; }
+ .dr-item { display:grid; gap:8px; padding:14px 16px; border:1px solid #dbe5f2; border-radius:14px; background:#fff; }
++.dr-who { display:flex; align-items:center; gap:10px; }
+ .dr-top { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+ .dr-top strong { color:#0c2d57; font-size:.92rem; }
+ .dr-top small { color:#5b6b80; font-size:.76rem; }
+@@ -254,10 +256,15 @@ export function DocumentSheet({ doc, onClose }) {
+   );
+ }
+ 
+-function Details({ item, forStaff }) {
++function Details({ item, forStaff, token }) {
+   return (
+     <>
+-      {forStaff && <p className="dr-line"><b>{item.patientName}</b> · ID {item.patientId}</p>}
++      {forStaff && (
++        <p className="dr-line dr-who">
++          <PersonAvatar token={token} idNumber={item.patientId} name={item.patientName} size={34} />
++          <span><b>{item.patientName}</b> · ID {item.patientId}</span>
++        </p>
++      )}
+       {item.type === "excuse" && item.absentFrom && (
+         <p className="dr-line"><b>Absent:</b> {niceRange(item.absentFrom, item.absentTo)}</p>
+       )}
+@@ -545,7 +552,7 @@ export function StaffRequestsPanel({ token, role }) {
+                 <strong>{item.typeLabel} <small>{item.reference}</small></strong>
+                 <span><span className={`dr-chip ${item.status}`}>{STATUS[item.status]}</span> <small>{stamp(item.requestedAt)}</small></span>
+               </div>
+-              <Details item={item} forStaff />
++              <Details item={item} forStaff token={token} />
+               {item.type === "referral" && item.status === "pending" && !item.hasVisit && (
+                 <p className="dr-warn">No clinic visit on record for this patient. You may ask them to come in for an assessment first.</p>
+               )}
+@@ -611,7 +618,7 @@ export function IssuedDocumentsPanel({ token }) {
+                 <strong>{item.typeLabel} <small>{item.reference}</small></strong>
+                 <small>Issued {stamp(item.handledAt)} by {item.handledBy}</small>
+               </div>
+-              <Details item={item} forStaff />
++              <Details item={item} forStaff token={token} />
+               <div className="dr-actions">
+                 {item.hasFile && <DownloadButton token={token} path={`document-requests/${item.id}/file`} name={item.fileName} onError={setNotice} />}
+                 <button type="button" className={`dr-btn small${item.hasFile ? " ghost" : ""}`} onClick={() => setSheet(item)}>View and print</button>

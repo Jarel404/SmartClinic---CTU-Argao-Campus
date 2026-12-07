@@ -148,3 +148,30 @@ def test_queue_photo_flag_and_photo_route_run_on_real_sql(sql_db):
     got = client.get(f"/api/clinic/patients/{entries['Demo Patient']['patientId']}/photo", headers=nurse)
     assert got.status_code == 200 and got.json() == {"photoUrl": photo}
     assert client.get(f"/api/clinic/patients/{entries['Walk In Person']['patientId']}/photo", headers=nurse).status_code == 404
+
+
+def test_photo_by_id_number_for_document_requests_and_clearances(sql_db):
+    """Staff lists show the patient's photo, found by ID number, but only for people with a request or clearance."""
+    client = TestClient(app)
+    nurse, secretary, patient = login(client, "nurse"), login(client, "secretary"), login(client, "user")
+    admin = login(client, "admin")
+    url = "/api/clinic/people/CTU-2026-0001/photo"
+    photo = "data:image/png;base64,iVBORw0KGgo="
+    assert client.patch("/api/me/profile", json={**PROFILE, "photoUrl": photo}, headers=patient).status_code == 200
+
+    # No request, clearance or visit yet: the photo stays private.
+    assert client.get(url, headers=nurse).status_code == 404
+
+    today = date.today().isoformat()
+    body = {"type": "excuse", "reason": "I had a fever and could not attend.", "absentFrom": today, "absentTo": today}
+    assert client.post("/api/me/document-requests", json=body, headers=patient).status_code == 201
+    got = client.get(url, headers=nurse)
+    assert got.status_code == 200 and got.json() == {"photoUrl": photo}
+    assert client.get(url.replace("CTU-2026-0001", "ctu-2026-0001"), headers=secretary).status_code == 200  # any letter case
+    assert client.get(url, headers=admin).status_code == 403   # admin sees no patient data
+    assert client.get(url).status_code == 401
+    assert client.get("/api/clinic/people/CTU-NOBODY/photo", headers=nurse).status_code == 404
+
+    # A person with a request but no photo gets a 404 (the page then shows the default avatar).
+    client.patch("/api/me/profile", json={**PROFILE, "photoUrl": ""}, headers=patient)
+    assert client.get(url, headers=nurse).status_code == 404

@@ -4,6 +4,45 @@
    picture when there is none. AvatarStack is the overlapping row of avatars
    with a count ("3 people waiting at check-in") used on every queue. */
 
+import { useEffect, useState } from "react";
+import { staffRequest } from "./bookingsApi";
+
+// Photos for lists that only know the ID number (document requests, clearances).
+// Each photo is fetched once and kept for 2 minutes, so a changed picture shows up soon.
+const KEEP_MS = 120000;
+const kept = new Map(); // id -> { url, at }
+const asking = new Map(); // id -> Promise
+
+function fetchPhoto(token, idNumber) {
+  const hit = kept.get(idNumber);
+  if (hit && Date.now() - hit.at < KEEP_MS) return Promise.resolve(hit.url);
+  if (!asking.has(idNumber)) {
+    asking.set(
+      idNumber,
+      staffRequest(token, `clinic/people/${encodeURIComponent(idNumber)}/photo`)
+        .then((data) => data.photoUrl || "")
+        .catch(() => "")
+        .then((url) => {
+          kept.set(idNumber, { url, at: Date.now() });
+          asking.delete(idNumber);
+          return url;
+        })
+    );
+  }
+  return asking.get(idNumber);
+}
+
+// The patient's photo (or the default picture) found by ID number.
+export function PersonAvatar({ token, idNumber, name, size = 40 }) {
+  const [photo, setPhoto] = useState(() => kept.get(idNumber)?.url || "");
+  useEffect(() => {
+    let alive = true;
+    if (token && idNumber) fetchPhoto(token, idNumber).then((url) => alive && setPhoto(url));
+    return () => { alive = false; };
+  }, [token, idNumber]);
+  return <PatientAvatar patient={{ name, photo }} size={size} />;
+}
+
 export function PatientAvatar({ patient, size = 40 }) {
   return (
     <span className="pav" style={{ "--s": `${size}px` }} title={patient.name} aria-hidden="true">
