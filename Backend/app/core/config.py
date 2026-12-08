@@ -30,5 +30,13 @@ CORS_ORIGINS = [
 TRUST_PROXY = os.getenv("TRUST_PROXY", "").strip().lower() in {"1", "true", "yes"}
 # Sets HSTS (HTTPS only) when the site is served over HTTPS.
 FORCE_HTTPS_HEADERS = os.getenv("FORCE_HTTPS_HEADERS", "").strip().lower() in {"1", "true", "yes"}
+# Secret used to sign the QR verification codes on issued documents. Any long random text works.
+# If it is empty, the database connection string is used instead. Changing it makes old QR codes invalid.
+VERIFY_SECRET = os.getenv("VERIFY_SECRET", "").strip()
 # New accounts allowed per address per hour.
 REGISTER_LIMIT = int(os.getenv("REGISTER_LIMIT", "5"))
+
+# AI assistant (Google Gemini free tier). Get a key at https://aistudio.google.com/apikey and put it
+# ONLY in Backend/.env. Without a key the assistant still answers from clinic data with simple rules.
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"

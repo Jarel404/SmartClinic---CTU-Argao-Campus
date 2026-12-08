@@ -60,7 +60,7 @@ def list_for_staff() -> dict:
 def create(user: dict, request: AnnouncementIn) -> dict:
     title, message, until = _clean(request)
     announcement_id = repo.create(title, message, until, user["idNumber"])
-    clinic_repository.add_activity(f"Announcement posted: {title}", user["role"], user["idNumber"])
+    clinic_repository.add_activity(f"Announcement posted: {title}", user["role"], user["idNumber"], category="announcement")
     return _json(repo.get(announcement_id), _today())
 
 
@@ -68,7 +68,7 @@ def update(user: dict, announcement_id: int, request: AnnouncementIn) -> dict:
     title, message, until = _clean(request)
     if not repo.update(announcement_id, title, message, until):
         raise HTTPException(status_code=404, detail="That announcement was not found.")
-    clinic_repository.add_activity(f"Announcement updated: {title}", user["role"], user["idNumber"])
+    clinic_repository.add_activity(f"Announcement updated: {title}", user["role"], user["idNumber"], category="announcement")
     return _json(repo.get(announcement_id), _today())
 
 
@@ -76,5 +76,5 @@ def remove(user: dict, announcement_id: int) -> dict:
     existing = repo.get(announcement_id)
     if not existing or not repo.remove(announcement_id):
         raise HTTPException(status_code=404, detail="That announcement was not found.")
-    clinic_repository.add_activity(f"Announcement removed: {existing['title']}", user["role"], user["idNumber"])
+    clinic_repository.add_activity(f"Announcement removed: {existing['title']}", user["role"], user["idNumber"], category="announcement")
     return {"ok": True}

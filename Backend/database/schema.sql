@@ -450,6 +450,9 @@ GO
 IF COL_LENGTH(N'dbo.document_requests', N'hidden_by_staff') IS NULL
     ALTER TABLE dbo.document_requests ADD hidden_by_staff BIT NOT NULL CONSTRAINT DF_docreq_hide_staff DEFAULT (0);
 GO
+/* Audit log: what kind of event each activity_log row is (login, document, queue ...). */
+IF COL_LENGTH(N'dbo.activity_log', N'category') IS NULL ALTER TABLE dbo.activity_log ADD category NVARCHAR(30) NULL;
+GO
 
 /* ---------------------------------------------------------------------------
    Part 10: announcements (posted by the secretary, shown on the home page)

@@ -72,7 +72,7 @@ def create_medicine(user: dict, request: MedicineCreate) -> dict:
         name, request.unit.strip() or "tablet", request.quantity, request.reorderLevel,
         _expiry(request.expiryDate), user["idNumber"],
     )
-    clinic_repository.add_activity(f"{name} was added to the medicine list", user["role"], user["idNumber"])
+    clinic_repository.add_activity(f"{name} was added to the medicine list", user["role"], user["idNumber"], category="inventory")
     return _medicine_json(repo.get_medicine(medicine_id))
 
 
@@ -94,7 +94,7 @@ def remove_medicine(user: dict, medicine_id: int) -> dict:
     if not current:
         raise HTTPException(status_code=404, detail="Medicine not found.")
     repo.remove_medicine(medicine_id)
-    clinic_repository.add_activity(f"{current['name']} was removed from the medicine list", user["role"], user["idNumber"])
+    clinic_repository.add_activity(f"{current['name']} was removed from the medicine list", user["role"], user["idNumber"], category="inventory")
     return {"message": f"{current['name']} was removed from the medicine list."}
 
 
@@ -112,8 +112,7 @@ def restock(user: dict, medicine_id: int, request: Restock) -> dict:
         f"Restock: {note}" if note else "Restock", user["idNumber"],
     )
     clinic_repository.add_activity(
-        f"{request.quantity} {name} added to stock", user["role"], user["idNumber"]
-    )
+        f"{request.quantity} {name} added to stock", user["role"], user["idNumber"], category="inventory")
     return _medicine_json(repo.get_medicine(medicine_id))
 
 
@@ -166,8 +165,7 @@ def dispense(user: dict, prescription_id: int) -> dict:
     result = repo.dispense(prescription_id, user["idNumber"], _today())
     clinic_repository.add_activity(
         f"{result['quantity']} {result['medicine']} given to {result['patient']}",
-        user["role"], user["idNumber"],
-    )
+        user["role"], user["idNumber"], category="inventory")
     return {
         "message": f"{result['quantity']} {result['unit']} of {result['medicine']} given to {result['patient']}. {result['left']} left.",
         **result,

@@ -114,6 +114,12 @@ def add_consultation(
     return clinic_service.save_consultation(user, visit_id, request)
 
 
+@router.get("/me/queue")
+def my_queue(user: dict = Depends(_patient_only)) -> dict:
+    """Where the patient is in today's line and the estimated wait."""
+    return clinic_service.my_queue(user)
+
+
 @router.get("/me/visits")
 def my_visits(user: dict = Depends(_patient_only)) -> dict:
     """A patient's own finished visits (for My Results)."""

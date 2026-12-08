@@ -32,3 +32,7 @@ server/bookings*.json
 .pytest_cache/
 __pycache__/
 .coverage
+
+# database backups hold patient data
+backups/
+*.bak

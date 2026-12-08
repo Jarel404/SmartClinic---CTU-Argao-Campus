@@ -17,6 +17,7 @@ import bcrypt
 from fastapi import HTTPException
 
 from app.core.config import DEMO_OTP
+from app.services.audit_service import record as audit
 from app.repositories import account_repository, session_repository
 from app.services import mailer
 
@@ -101,6 +102,7 @@ def register_user(
     user = account_repository.create_account(
         id_number, full_name, email, phone, _hash_password(password), "user"
     )
+    audit("New patient account created", "user", id_number, "account")
     return _public_profile(user)
 
 
@@ -140,18 +142,24 @@ def authenticate_user(
         became_locked = session_repository.record_login_failure(
             id_key, now_dt, _utc(now - LOGIN_WINDOW), MAX_LOGIN_FAILURES, _utc(now + LOGIN_LOCK)
         )
+        if user:  # an ID that does not exist is not written down: what was typed might be a password
+            audit("Wrong password entered", user["role"], user["id_number"], "login")
+            if became_locked:
+                audit("Account locked after repeated wrong passwords", user["role"], user["id_number"], "login")
         if became_locked:
             raise _locked(_utc(now + LOGIN_LOCK), now)
         raise HTTPException(status_code=401, detail="ID number or password is incorrect.")
     session_repository.clear_login_failures(id_key)
 
     if user.get("is_active", True) is False:
+        audit("Login refused: the account is deactivated", user["role"], user["id_number"], "login")
         raise HTTPException(
             status_code=403,
             detail="This account has been deactivated. Contact the clinic administrator.",
         )
 
     if user.get("role") != requested_role:
+        audit(f"Login refused: signed in as {requested_role}, but the account is {user['role']}", user["role"], user["id_number"], "login")
         raise HTTPException(status_code=403, detail="This account does not have that role.")
 
     profile = _public_profile(user)
@@ -163,6 +171,7 @@ def authenticate_user(
         _utc(now + SESSION_TTL_SECONDS),
         _utc(now),
     )
+    audit("Logged in", user["role"], user["id_number"], "login")
     return {
         "accessToken": access_token,
         "tokenType": "bearer",
@@ -258,6 +267,7 @@ async def request_password_reset(identifier: str) -> dict[str, str]:
         throttle_key, _utc(now), _utc(now - RESET_REQUEST_WINDOW),
         RESET_REQUEST_LIMIT, _utc(now + RESET_REQUEST_WINDOW),
     )
+    audit("Password reset code requested", user["role"], user["id_number"], "account")
     session_repository.save_reset_code(
         user["id_number"], _sha256(otp), _utc(now + RESET_WINDOW), _utc(now)
     )
@@ -334,6 +344,7 @@ async def reset_password(identifier: str, reset_token: str, password: str) -> di
         "If this was not you, ask the clinic staff for help right away.\n\n"
         "SmartClinic - CTU Argao Clinic",
     )
+    audit("Password changed through the reset code", user["role"], user["id_number"], "account")
     return {"message": "Password updated."}
 
 
@@ -429,4 +440,5 @@ async def confirm_email_change(user: dict, email_value: str, code: str) -> dict[
         "If this was not you, ask the clinic staff for help right away.\n\n"
         "SmartClinic - CTU Argao Clinic",
     )
+    audit("Email address changed", user["role"], id_number, "account")
     return {"message": "Email updated.", "email": email}

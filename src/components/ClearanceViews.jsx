@@ -449,7 +449,7 @@ export function PatientClearances({ token }) {
 export function ClearanceSheet({ item, onClose }) {
   return (
     <SheetFrame label={`Medical clearance ${item.reference}`} title="Medical Clearance" reference={item.reference}
-      issued={issuedDay(item.decidedAt)} onClose={onClose}>
+      issued={issuedDay(item.decidedAt)} verifyCode={item.verifyCode} onClose={onClose}>
       <style>{css}</style>
       <div className="dr-body">
         <p>To whom it may concern:</p>

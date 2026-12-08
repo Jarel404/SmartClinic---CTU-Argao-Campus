@@ -265,7 +265,13 @@ def fake_database(monkeypatch):
         visit.update(reason=reason, scheduled_time=scheduled_time)
 
     def set_stage(visit_id, stage):
-        next(v for v in visits if v["visit_id"] == visit_id)["stage"] = stage
+        visit = next(v for v in visits if v["visit_id"] == visit_id)
+        visit["stage"] = stage
+        visit["completed_at"] = _utcnow() if stage == "Done" else None
+
+    def visit_durations(first_day):
+        return [(v["checked_in_at"], v["completed_at"]) for v in visits
+                if v["stage"] == "Done" and v.get("completed_at") and not v.get("removed") and v["visit_date"] >= first_day]
 
     def get_appointment(reference):
         booking = next((b for b in bookings if b["reference"] == reference.strip().upper()), None)
@@ -302,11 +308,27 @@ def fake_database(monkeypatch):
     def list_consultations(visit_ids):
         return [dict(c) for c in reversed(consultations) if c["visit_id"] in visit_ids]
 
-    def add_activity(text, role, id_number):
-        activity.append({"log_id": next_id("activity"), "text": text, "role": role, "created_at": _utcnow()})
+    def add_activity(text, role, id_number, category="activity"):
+        activity.append({"log_id": next_id("activity"), "text": text, "role": role, "created_at": _utcnow(),
+                         "category": category, "id_number": id_number or ""})
 
     def list_activity(limit=8):
-        return [dict(a) for a in reversed(activity)][:limit]
+        return [dict(a) for a in reversed(activity) if a["category"] not in ("login", "account")][:limit]
+
+    def search_audit(category, role, query, since, until, before, limit):
+        rows = []
+        for a in reversed(activity):
+            owner = accounts.get((a["id_number"] or "").casefold(), {})
+            name = owner.get("full_name", "")
+            if category and a["category"] != category: continue
+            if role and a["role"] != role: continue
+            if query and query.lower() not in f"{a['text']} {name} {a['id_number']}".lower(): continue
+            if since and a["created_at"] < since: continue
+            if until and a["created_at"] >= until: continue
+            if before and a["log_id"] >= before: continue
+            rows.append({"log_id": a["log_id"], "text": a["text"], "category": a["category"], "role": a["role"],
+                         "created_at": a["created_at"], "actor_name": name, "actor_id": a["id_number"]})
+        return rows[:limit]
 
     for name, function in {
         "find_patient_by_id_number": find_by_id_number, "find_patient_by_contact": find_by_contact,
@@ -314,9 +336,10 @@ def fake_database(monkeypatch):
         "get_profile": get_profile, "upsert_profile": upsert_profile,
         "get_queue_photo": get_queue_photo, "find_active_visit": find_active_visit, "create_visit": create_visit, "get_visit": get_visit,
         "list_visits": list_visits, "list_finished_visits_for": list_finished, "update_visit": update_visit,
-        "set_stage": set_stage, "remove_visit": remove_visit, "get_appointment": get_appointment, "add_vitals": add_vitals,
+        "set_stage": set_stage, "visit_durations": visit_durations, "remove_visit": remove_visit, "get_appointment": get_appointment, "add_vitals": add_vitals,
         "list_vitals": list_vitals, "has_vitals": has_vitals, "add_consultation": add_consultation,
         "list_consultations": list_consultations, "add_activity": add_activity, "list_activity": list_activity,
+        "search_audit": search_audit,
     }.items():
         monkeypatch.setattr(clinic_repository, name, function)
 

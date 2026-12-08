@@ -5,6 +5,7 @@ import PriorityLane from "./PriorityLane";
 import ClinicServices from "./ClinicServices";
 import { confirmLogout } from "./ConfirmDialog";
 import CampusFooter from "./CampusFooter";
+import MyQueueCard from "./MyQueueCard";
 import NotificationBell from "./NotificationBell";
 
 const slideFiles = import.meta.glob("../assets/{first,second,third}.png", { eager: true, import: "default" });
@@ -253,6 +254,7 @@ export default function LandingPage({ patient, onLogout, onViewProfile, onBook }
       </header>
 
       <main>
+        <MyQueueCard />
         <section className="hero">
           <div className="wrap hero-grid">
             <Carousel />

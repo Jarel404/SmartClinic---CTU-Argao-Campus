@@ -461,6 +461,11 @@ export function FlagChips({ flags }) {
   );
 }
 
+// "Next in line" or "about 25 min wait" for someone still at check-in.
+const waitText = (patient) =>
+  patient.assigned !== "Check-In" || patient.waitMinutes === undefined ? ""
+    : patient.waitMinutes === 0 ? " · Next in line" : ` · About ${patient.waitMinutes} min wait`;
+
 // A short list of patients inside a card. actionFor(patient) -> { label, onClick, disabled, title } | null
 export function MiniList({ patients, onOpen, actionFor, flagsFor, empty, stackLabel }) {
   if (patients.length === 0) return <p className="ad-muted">{empty}</p>;
@@ -474,7 +479,7 @@ export function MiniList({ patients, onOpen, actionFor, flagsFor, empty, stackLa
           <li key={patient.id} style={{ "--i": i }}>
             <button type="button" className="ad-person" onClick={() => onOpen(patient)}>
               <PatientAvatar patient={patient} size={40} />
-              <span><strong>{patient.name}</strong><small>{patient.displayId} · {patient.type} · {patient.time}</small>
+              <span><strong>{patient.name}</strong><small>{patient.displayId} · {patient.type} · {patient.time}{waitText(patient)}</small>
                 <FlagChips flags={flagsFor?.(patient)} /></span>
             </button>
             {action && (
@@ -531,7 +536,7 @@ export function QueueView({
               <li key={`${patient.id}-${patient.assigned}`} className="ad-row" style={{ "--i": i }}>
                 <button type="button" className="ad-person" onClick={() => onOpen(patient)}>
                   <PatientAvatar patient={patient} size={40} />
-                  <span><strong>{patient.name}</strong><small>{patient.displayId} · {patient.type} · {patient.time}</small>
+                  <span><strong>{patient.name}</strong><small>{patient.displayId} · {patient.type} · {patient.time}{waitText(patient)}</small>
                     <FlagChips flags={flagsFor?.(patient)} /></span>
                 </button>
                 <span className={`ad-status ${stage.tone}`}><Icon name={stage.icon} />{stage.label}</span>

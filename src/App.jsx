@@ -8,6 +8,7 @@ import { PageCurtain, usePageTransition } from "./components/PageTransition";
 
 // The home and login pages load first. Every other page is a separate file that the
 // browser downloads only when someone opens it, so the first visit (often on a phone) is lighter.
+const VerifyPage = lazy(() => import("./components/VerifyPage"));
 const CreateAccountPage = lazy(() => import("./components/CreateAccountPage"));
 const ForgotPasswordPage = lazy(() => import("./components/ForgotPasswordPage"));
 const BookingPage = lazy(() => import("./components/BookingPage"));
@@ -17,6 +18,7 @@ const AdminDashboard = lazy(() => import("./components/AdminDashboard"));
 const SecretaryDashboard = lazy(() => import("./components/SecretaryDashboard"));
 const NurseDashboard = lazy(() => import("./components/NurseDashboard"));
 const DoctorDashboard = lazy(() => import("./components/DoctorDashboard"));
+const ChatAssistant = lazy(() => import("./components/ChatAssistant"));
 
 // Each staff role has its own page and dashboard file.
 const STAFF_PAGES = ["admin", "secretary", "nurse", "doctor"];
@@ -40,7 +42,14 @@ function transitionLabel(from, to) {
   return from === "login" ? "Entering as guest" : "Going to the home page";
 }
 
+// Scanning the QR code on a document opens /?verify=CODE, a public page that needs no login.
 export default function App() {
+  const code = new URLSearchParams(window.location.search).get("verify");
+  if (!code) return <MainApp />;
+  return <Suspense fallback={<PageLoader />}><VerifyPage code={code.slice(0, 40)} /></Suspense>;
+}
+
+function MainApp() {
   const [page, setPage] = useState("home"); // visitors can book without logging in
   const [resetId, setResetId] = useState("");
   const [bookingService, setBookingService] = useState("consultation");
@@ -436,6 +445,7 @@ export default function App() {
       <Suspense fallback={<PageLoader />}>
         {renderPage()}
       </Suspense>
+      {!staff && <Suspense fallback={null}><ChatAssistant /></Suspense>}
       <PageCurtain curtain={curtain} />
     </>
   );

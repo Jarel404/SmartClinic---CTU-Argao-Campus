@@ -314,6 +314,18 @@ def update_visit(visit_id: int, reason: str, scheduled_time: str | None) -> None
             )
 
 
+def visit_durations(first_day: str) -> list[tuple]:
+    """(checked in, completed) times of finished visits since first_day, for the wait-time estimate."""
+    with closing(get_connection()) as connection:
+        cursor = connection.cursor()
+        cursor.execute(
+            "SELECT checked_in_at, completed_at FROM dbo.visits "
+            "WHERE stage = N'Done' AND completed_at IS NOT NULL AND removed_at IS NULL AND visit_date >= ?",
+            first_day,
+        )
+        return [(row[0], row[1]) for row in cursor.fetchall()]
+
+
 def set_stage(visit_id: int, stage: str) -> None:
     with closing(get_connection()) as connection:
         with connection:
@@ -498,26 +510,66 @@ def list_consultations(visit_ids: list[int]) -> list[dict]:
 # ---------------------------------------------------------------- activity
 
 
-def add_activity(text: str, role: str, id_number: str | None) -> None:
+def add_activity(text: str, role: str, id_number: str | None, category: str = "activity") -> None:
     with closing(get_connection()) as connection:
         with connection:
             connection.cursor().execute(
-                "INSERT INTO dbo.activity_log (account_id, actor_role, action) "
-                "VALUES ((SELECT account_id FROM dbo.accounts WHERE id_number = ?), ?, ?)",
-                id_number, role, text,
+                "INSERT INTO dbo.activity_log (account_id, actor_role, action, category) "
+                "VALUES ((SELECT account_id FROM dbo.accounts WHERE id_number = ?), ?, ?, ?)",
+                id_number, role, text, category,
             )
 
 
 def list_activity(limit: int = 8) -> list[dict]:
+    """The recent-activity feed on the dashboards. Logins and account changes are not shown there."""
     with closing(get_connection()) as connection:
         cursor = connection.cursor()
         cursor.execute(
-            "SELECT TOP (?) log_id, action, actor_role, created_at "
-            "FROM dbo.activity_log ORDER BY created_at DESC, log_id DESC",
+            "SELECT TOP (?) log_id, action, actor_role, created_at FROM dbo.activity_log "
+            "WHERE category IS NULL OR category NOT IN (N'login', N'account') "
+            "ORDER BY created_at DESC, log_id DESC",
             limit,
         )
         return [
             {"log_id": r[0], "text": r[1], "role": r[2], "created_at": r[3]}
+            for r in cursor.fetchall()
+        ]
+
+
+def search_audit(category: str, role: str, query: str, since, until,
+                 before: int | None, limit: int) -> list[dict]:
+    """Audit entries, newest first. `since`/`until` are UTC times, `before` the last id shown (for "load more")."""
+    where, args = [], []
+    if category:
+        where.append("COALESCE(l.category, N'activity') = ?")
+        args.append(category)
+    if role:
+        where.append("l.actor_role = ?")
+        args.append(role)
+    if query:
+        where.append("(l.action LIKE ? OR a.full_name LIKE ? OR a.id_number LIKE ?)")
+        args += [f"%{query}%"] * 3
+    if since:
+        where.append("l.created_at >= ?")
+        args.append(since)
+    if until:
+        where.append("l.created_at < ?")
+        args.append(until)
+    if before:
+        where.append("l.log_id < ?")
+        args.append(before)
+    sql = (
+        "SELECT TOP (?) l.log_id, l.action, COALESCE(l.category, N'activity'), l.actor_role, l.created_at, "
+        "a.full_name, a.id_number FROM dbo.activity_log l LEFT JOIN dbo.accounts a ON a.account_id = l.account_id"
+        + (" WHERE " + " AND ".join(where) if where else "")
+        + " ORDER BY l.log_id DESC"
+    )
+    with closing(get_connection()) as connection:
+        cursor = connection.cursor()
+        cursor.execute(sql, limit, *args)
+        return [
+            {"log_id": r[0], "text": r[1], "category": r[2], "role": r[3], "created_at": r[4],
+             "actor_name": r[5] or "", "actor_id": r[6] or ""}
             for r in cursor.fetchall()
         ]
 

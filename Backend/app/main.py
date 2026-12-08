@@ -17,6 +17,8 @@ from app.api.hours import router as hours_router
 from app.api.inventory import router as inventory_router
 from app.api.doctor_schedule import router as doctor_schedule_router
 from app.api.notifications import router as notifications_router
+from app.api.verify import router as verify_router
+from app.api.chat import router as chat_router
 
 app = FastAPI(title="SmartClinic API")
 
@@ -60,6 +62,8 @@ app.include_router(health_router, prefix="/api")
 app.include_router(hours_router, prefix="/api")
 app.include_router(inventory_router, prefix="/api")
 app.include_router(notifications_router, prefix="/api")
+app.include_router(verify_router, prefix="/api")
+app.include_router(chat_router, prefix="/api")
 app.include_router(doctor_schedule_router, prefix="/api")
 
 

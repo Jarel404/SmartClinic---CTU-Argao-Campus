@@ -6,8 +6,10 @@ Who moves a patient (one step each, in order):
     doctor     With Doctor -> Done          (after the consultation is saved)
 """
 
+import math
 import re
-from datetime import datetime, timedelta, timezone
+import statistics
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
 from fastapi import HTTPException
@@ -136,13 +138,14 @@ def update_photo(user: dict, photo_url: str) -> dict:
     }
     profile["photoUrl"] = photo_url
     repo.upsert_profile(user["idNumber"], profile)
+    repo.add_activity("Profile photo changed", user["role"], user["idNumber"], "account")
     profile["idNumber"] = user["idNumber"]
     profile.setdefault("role", "user")
     return profile
 
 
 def _log(user: dict, text: str) -> None:
-    repo.add_activity(text, user["role"], user["idNumber"])
+    repo.add_activity(text, user["role"], user["idNumber"], "queue")
 
 
 def _visit_or_404(visit_id: int) -> dict:
@@ -172,6 +175,83 @@ def _resolve_patient(id_number: str | None, name: str, patient_type: str | None,
 
 def _display_id(visit: dict) -> str:
     return visit["id_number"] or visit["appointment_reference"] or "Walk-in"
+
+
+# ------------------------------------------------------- wait-time estimate
+DEFAULT_VISIT_MINUTES = 15   # used until enough visits have been finished to learn from
+MIN_SAMPLES = 3
+HISTORY_DAYS = 14
+SANE_VISIT_MINUTES = (1, 240)  # a visit left open all day should not skew the average
+
+
+def _as_dt(value):
+    return value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
+
+
+def visit_minutes() -> dict:
+    """How long a visit usually takes, from check-in to Done.
+
+    Uses today's finished visits once there are at least three, then the last two weeks, and
+    a fixed 15 minutes before that. The middle value (median) is used so one forgotten visit
+    left open does not distort the estimate.
+    """
+    today = _today()
+    first = (date.fromisoformat(today) - timedelta(days=HISTORY_DAYS)).isoformat()
+    todays: list[float] = []
+    recent: list[float] = []
+    for started, finished in repo.visit_durations(first):
+        minutes = (_as_dt(finished) - _as_dt(started)).total_seconds() / 60
+        if not SANE_VISIT_MINUTES[0] <= minutes <= SANE_VISIT_MINUTES[1]:
+            continue
+        recent.append(minutes)
+        if (_as_dt(started) + timedelta(hours=8)).date().isoformat() == today:
+            todays.append(minutes)
+    if len(todays) >= MIN_SAMPLES:
+        basis, sample = "today", todays
+    elif len(recent) >= MIN_SAMPLES:
+        basis, sample = "recent", recent
+    else:
+        return {"minutes": DEFAULT_VISIT_MINUTES, "basis": "typical", "samples": len(recent)}
+    return {"minutes": max(1, round(statistics.median(sample))), "basis": basis, "samples": len(sample)}
+
+
+def _servers() -> int:
+    """Nurses and doctors who are on duty: patients are seen in parallel, so the line moves faster."""
+    on_duty = [m for m in account_repository.list_staff()
+               if m["is_active"] and m["role"] in ("nurse", "doctor") and m["duty_status"] != "Off duty"]
+    return min(3, max(1, len(on_duty)))
+
+
+def _round5(minutes: float) -> int:
+    return int(5 * math.ceil(minutes / 5)) if minutes > 0 else 0
+
+
+def _with_waits(entries: list[dict]) -> dict:
+    """Adds position and estimated wait to each person still waiting at check-in; returns the basis."""
+    info = visit_minutes()
+    servers = _servers()
+    ahead = 0
+    for entry in entries:
+        if entry["assigned"] == "Check-In":
+            entry["position"] = ahead + 1
+            entry["waitMinutes"] = _round5(ahead * info["minutes"] / servers)
+            ahead += 1
+    return {"visitMinutes": info["minutes"], "basis": info["basis"], "samples": info["samples"], "staffOnDuty": servers}
+
+
+def my_queue(user: dict) -> dict:
+    """A patient's own place in today's line and about how long until it is their turn."""
+    visits = repo.list_visits(_today())
+    entries = [_queue_entry(v) for v in visits]
+    wait = _with_waits(entries)
+    for visit, entry in zip(visits, entries):
+        if visit["id_number"] and visit["id_number"].lower() == user["idNumber"].lower() and entry["assigned"] != "Done":
+            return {
+                "inQueue": True, "stage": entry["assigned"], "position": entry.get("position"),
+                "waitMinutes": entry.get("waitMinutes"), "basis": wait["basis"],
+                "waiting": sum(1 for e in entries if e["assigned"] == "Check-In"),
+            }
+    return {"inQueue": False}
 
 
 def _queue_entry(visit: dict) -> dict:
@@ -237,9 +317,12 @@ def get_queue(user: dict) -> dict:
     """Today's patients, their records, and the recent activity."""
     today = _today()
     visits = repo.list_visits(today)
+    patients = [_queue_entry(visit) for visit in visits]
+    wait = _with_waits(patients)
     return {
         "today": today,
-        "patients": [_queue_entry(visit) for visit in visits],
+        "wait": wait,
+        "patients": patients,
         "documents": (
             _documents(visits) if user["role"] in ("nurse", "doctor")
             else _without_clinical_details(_documents(visits)) if user["role"] == "admin"

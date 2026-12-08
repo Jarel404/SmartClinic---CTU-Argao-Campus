@@ -1,3 +1,4 @@
+import QrCode from "./QrCode";
 import { runAction } from "./ActionStatus";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -92,6 +93,8 @@ export const css = `
 .dr-body p { margin:0 0 14px; text-align:justify; }
 .dr-sign { margin-top:56px; width:260px; margin-left:auto; text-align:center; }
 .dr-sign span { display:block; border-top:1px solid #111; padding-top:4px; }
+.dr-verify { display:flex; align-items:center; gap:14px; margin-top:22px; padding:10px 12px; border:1px solid #bbb; border-radius:8px; font:400 11px/1.5 system-ui, sans-serif; color:#333; }
+.dr-verify p { margin:0; } .dr-verify span { word-break:break-all; font-family:ui-monospace, monospace; }
 .dr-valid { margin:34px 0 0; padding-top:10px; border-top:1px dashed #999; font-size:11px; color:#555; text-align:center; }
 @media print {
   #root { display:none !important; }
@@ -200,7 +203,7 @@ export function Modal({ title, intro, onClose, children }) {
 }
 
 // The printable page: letterhead, Print and Close buttons. Used for every clinic document.
-export function SheetFrame({ label, title, reference, issued, onClose, children }) {
+export function SheetFrame({ label, title, reference, issued, verifyCode, onClose, children }) {
   return createPortal(
     <div className="dr-sheet-wrap" role="dialog" aria-modal="true" aria-label={label}>
       <style>{css}</style>
@@ -221,6 +224,13 @@ export function SheetFrame({ label, title, reference, issued, onClose, children 
         <h1 className="dr-title">{title}</h1>
         <p className="dr-ref">Reference {reference} · Issued {issued}</p>
         {children}
+        {verifyCode && (
+          <footer className="dr-verify">
+            <QrCode text={`${window.location.origin}/?verify=${verifyCode}`} size={96} label="QR code to verify this document" />
+            <p><b>Verify this document.</b> Scan the QR code with a phone camera, or open
+              {" "}<span>{window.location.host}/?verify={verifyCode}</span>. A genuine document shows a green "Genuine document" page.</p>
+          </footer>
+        )}
       </article>
     </div>,
     document.body,
@@ -232,7 +242,7 @@ export function DocumentSheet({ doc, onClose }) {
   const role = doc.handledRole === "doctor" ? "Clinic Doctor" : "Clinic Nurse";
   return (
     <SheetFrame label={`${doc.typeLabel} ${doc.reference}`} title={doc.typeLabel} reference={doc.reference}
-      issued={issuedDay(doc.handledAt)} onClose={onClose}>
+      issued={issuedDay(doc.handledAt)} verifyCode={doc.verifyCode} onClose={onClose}>
         <div className="dr-body">
           {isExcuse ? (
             <>

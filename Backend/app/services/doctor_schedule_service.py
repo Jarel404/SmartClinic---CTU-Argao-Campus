@@ -51,7 +51,7 @@ def list_upcoming() -> dict:
 def create(user: dict, request: DoctorAvailabilityIn) -> dict:
     day, start, end, note = _clean(request)
     item = repo.get(repo.create(day, start, end, note, user["idNumber"]))
-    clinic_repository.add_activity(f"Doctor schedule added: {_label(day, start, end)}", user["role"], user["idNumber"])
+    clinic_repository.add_activity(f"Doctor schedule added: {_label(day, start, end)}", user["role"], user["idNumber"], category="schedule")
     notify_role("doctor", f"The secretary scheduled you on campus: {_label(day, start, end)}", "schedule")
     return _json(item)
 
@@ -60,7 +60,7 @@ def update(user: dict, availability_id: int, request: DoctorAvailabilityIn) -> d
     day, start, end, note = _clean(request)
     if not repo.update(availability_id, day, start, end, note):
         raise HTTPException(status_code=404, detail="That schedule was not found.")
-    clinic_repository.add_activity(f"Doctor schedule changed: {_label(day, start, end)}", user["role"], user["idNumber"])
+    clinic_repository.add_activity(f"Doctor schedule changed: {_label(day, start, end)}", user["role"], user["idNumber"], category="schedule")
     notify_role("doctor", f"Your campus schedule changed: {_label(day, start, end)}", "schedule")
     return _json(repo.get(availability_id))
 
@@ -70,6 +70,6 @@ def delete(user: dict, availability_id: int) -> dict:
     if not existing or not repo.delete(availability_id):
         raise HTTPException(status_code=404, detail="That schedule was not found.")
     label = _label(existing["date"], existing["start"], existing["end"])
-    clinic_repository.add_activity(f"Doctor schedule removed: {label}", user["role"], user["idNumber"])
+    clinic_repository.add_activity(f"Doctor schedule removed: {label}", user["role"], user["idNumber"], category="schedule")
     notify_role("doctor", f"Your campus schedule on {label} was cancelled", "schedule")
     return {"ok": True}

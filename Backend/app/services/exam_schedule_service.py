@@ -34,8 +34,7 @@ def create_schedule(user: dict, request: ExamScheduleIn) -> dict:
     exam_date, course, note = _clean(request)
     schedule_id = repo.create_schedule(exam_date, course, note, user["idNumber"])
     clinic_repository.add_activity(
-        f"Physical exam for {course} was scheduled on {exam_date.isoformat()}", user["role"], user["idNumber"]
-    )
+        f"Physical exam for {course} was scheduled on {exam_date.isoformat()}", user["role"], user["idNumber"], category="schedule")
     return _json(repo.get_schedule(schedule_id))
 
 
@@ -44,8 +43,7 @@ def update_schedule(user: dict, schedule_id: int, request: ExamScheduleIn) -> di
     if not repo.update_schedule(schedule_id, exam_date, course, note):
         raise HTTPException(status_code=404, detail="That schedule was not found.")
     clinic_repository.add_activity(
-        f"Physical exam for {course} was moved to {exam_date.isoformat()}", user["role"], user["idNumber"]
-    )
+        f"Physical exam for {course} was moved to {exam_date.isoformat()}", user["role"], user["idNumber"], category="schedule")
     return _json(repo.get_schedule(schedule_id))
 
 
@@ -55,6 +53,5 @@ def delete_schedule(user: dict, schedule_id: int) -> dict:
         raise HTTPException(status_code=404, detail="That schedule was not found.")
     clinic_repository.add_activity(
         f"Physical exam schedule for {existing['course']} on {existing['date'].isoformat()} was removed",
-        user["role"], user["idNumber"],
-    )
+        user["role"], user["idNumber"], category="schedule")
     return {"ok": True}

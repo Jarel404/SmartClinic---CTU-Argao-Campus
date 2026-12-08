@@ -10,6 +10,7 @@ import { MedicinesPanel, MedicineModal } from "./InventoryViews";
 import { confirmAction } from "./ConfirmDialog";
 import { ExamSchedulePanel } from "./ExamScheduleViews";
 import { DoctorSchedulePanel } from "./DoctorScheduleViews";
+import { AuditPanel } from "./AuditViews";
 
 /* Admin: runs the clinic (staff, hours, an overview of the day).
    The admin watches the queue but cannot move patients or read clinical notes. */
@@ -22,6 +23,7 @@ const TABS = [
   { key: "exam", label: "Exams", icon: "calendar" },
   { key: "doctor", label: "Doctor", icon: "steth" },
   { key: "documents", label: "Records", icon: "file" },
+  { key: "audit", label: "Audit", icon: "alert" },
 ];
 
 export default function AdminDashboard({ currentUser, onLogout, accessToken }) {
@@ -318,6 +320,7 @@ export default function AdminDashboard({ currentUser, onLogout, accessToken }) {
 
       {view === "exam" && <ExamSchedulePanel token={accessToken} />}
       {view === "doctor" && <DoctorSchedulePanel token={accessToken} />}
+      {view === "audit" && <AuditPanel token={accessToken} />}
 
       {view === "medicines" && (
         <MedicinesPanel medicines={medicineList.data?.medicines || []} movements={movementList.data?.movements || []}
