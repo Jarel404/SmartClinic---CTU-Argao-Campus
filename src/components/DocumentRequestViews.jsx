@@ -82,7 +82,9 @@ export const css = `
 
 /* The printable page */
 .dr-sheet-wrap { position:fixed; inset:0; z-index:1600; overflow:auto; padding:24px 12px; background:rgba(12,45,87,.55); }
-.dr-bar { width:min(720px,100%); margin:0 auto 12px; display:flex; gap:10px; justify-content:flex-end; }
+.dr-bar { width:min(720px,100%); margin:0 auto 12px; display:flex; flex-wrap:wrap; align-items:center; gap:10px; justify-content:flex-end; }
+.dr-bar .dr-btn { min-height:44px; }
+.dr-bar-note { flex:1 1 100%; text-align:right; color:#fff; font:600 .8rem 'Poppins', system-ui, sans-serif; }
 .dr-sheet { width:min(720px,100%); margin:0 auto; padding:44px 48px 36px; background:#fff; color:#111; font:400 14px/1.6 Georgia, 'Times New Roman', serif; box-shadow:0 18px 50px rgba(0,0,0,.3); }
 .dr-letterhead { display:flex; align-items:center; gap:16px; padding-bottom:12px; border-bottom:2px solid #0c2d57; text-align:center; }
 .dr-letterhead img { width:70px; height:70px; object-fit:contain; }
@@ -203,15 +205,54 @@ export function Modal({ title, intro, onClose, children }) {
 }
 
 // The printable page: letterhead, Print and Close buttons. Used for every clinic document.
+// Saves the sheet as an A4 PDF. The PDF tools are loaded only when the button is pressed.
+async function savePdf(sheet, name) {
+  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import("html2canvas"), import("jspdf")]);
+  const canvas = await html2canvas(sheet, {
+    scale: 2, backgroundColor: "#ffffff", useCORS: true, windowWidth: 1000,
+    onclone: (copy) => { // draw it at paper width even on a small phone screen
+      const page = copy.querySelector(".dr-sheet");
+      page.style.width = "720px"; page.style.maxWidth = "none"; page.style.boxShadow = "none";
+      const wrap = copy.querySelector(".dr-sheet-wrap");
+      if (wrap) { wrap.style.position = "static"; wrap.style.overflow = "visible"; wrap.style.padding = "0"; }
+    },
+  });
+  const pdf = new jsPDF({ unit: "mm", format: "a4" });
+  const width = pdf.internal.pageSize.getWidth();
+  const pageHeight = pdf.internal.pageSize.getHeight();
+  const height = (canvas.height * width) / canvas.width;
+  const image = canvas.toDataURL("image/jpeg", 0.92);
+  let shown = 0;
+  do { // a long sheet continues on the next page
+    if (shown > 0) pdf.addPage();
+    pdf.addImage(image, "JPEG", 0, -shown, width, height);
+    shown += pageHeight;
+  } while (shown < height - 1);
+  pdf.save(name);
+}
+
 export function SheetFrame({ label, title, reference, issued, verifyCode, onClose, children }) {
+  const sheet = useRef(null);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const download = async () => {
+    setSaving(true); setFailed(false);
+    try {
+      const safe = `${title}-${reference}`.replace(/[^A-Za-z0-9 ._-]+/g, "").trim().replace(/\s+/g, "-") || "document";
+      await savePdf(sheet.current, `${safe}.pdf`);
+    } catch { setFailed(true); }
+    setSaving(false);
+  };
   return createPortal(
     <div className="dr-sheet-wrap" role="dialog" aria-modal="true" aria-label={label}>
       <style>{css}</style>
       <div className="dr-bar">
-        <button type="button" className="dr-btn" onClick={() => window.print()}>Print</button>
+        {failed && <span className="dr-bar-note" role="alert">Could not make the PDF. Try Print, then Save as PDF.</span>}
+        <button type="button" className="dr-btn" onClick={download} disabled={saving}>{saving ? "Preparing PDF…" : "Download PDF"}</button>
+        <button type="button" className="dr-btn ghost" onClick={() => window.print()}>Print</button>
         <button type="button" className="dr-btn ghost" onClick={onClose}>Close</button>
       </div>
-      <article className="dr-sheet">
+      <article className="dr-sheet" ref={sheet}>
         <header className="dr-letterhead">
           <img src={ctuLogo} alt="" />
           <div>
