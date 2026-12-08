@@ -1,6 +1,7 @@
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.core import config, rate_limit
 from app.models.auth import (
     ForgotPasswordRequest,
     LoginRequest,
@@ -44,8 +45,26 @@ def require_staff(
     return session.user
 
 
+def optional_session(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+) -> AuthenticatedSession | None:
+    """The signed-in session if there is a valid one, otherwise None (never an error)."""
+    if credentials is None:
+        return None
+    try:
+        return resolve_session(credentials.credentials)
+    except HTTPException:
+        return None
+
+
 @router.post("/register", status_code=201)
-def register(request: RegisterRequest = Body(...)) -> dict[str, str]:
+def register(http_request: Request, request: RegisterRequest = Body(...)) -> dict[str, str]:
+    rate_limit.hit(
+        f"register:{rate_limit.client_address(http_request)}",
+        config.REGISTER_LIMIT,
+        60 * 60,
+        "Too many accounts were created from this connection. Please try again later.",
+    )
     return register_user(
         request.id_number,
         request.full_name,

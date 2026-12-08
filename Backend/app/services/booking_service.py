@@ -173,7 +173,7 @@ def get_availability(value: str) -> dict:
     return {**_day_info(value), "slotMinutes": SLOT_MINUTES}
 
 
-def create_booking(request: BookingCreate) -> dict:
+def create_booking(request: BookingCreate, id_number: str | None = None) -> dict:
     try:
         service = BookingService(request.service)
     except ValueError:
@@ -238,6 +238,7 @@ def create_booking(request: BookingCreate) -> dict:
             "name": name,
             "phone": phone,
             "notes": notes,
+            "idNumber": id_number or "",
             "status": "booked",
             "createdAt": (
                 datetime.now(timezone.utc)

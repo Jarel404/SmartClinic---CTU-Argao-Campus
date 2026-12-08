@@ -59,6 +59,7 @@ BEGIN
         patient_name       NVARCHAR(80)  NOT NULL,
         phone              NVARCHAR(30)  NOT NULL,
         notes              NVARCHAR(300) NULL,
+        id_number          NVARCHAR(50)  NULL,   -- the signed-in patient who booked (for the profile photo)
         status             NVARCHAR(20)  NOT NULL
             CONSTRAINT DF_appointments_status DEFAULT (N'booked')
             CONSTRAINT CK_appointments_status CHECK (status IN (N'booked', N'checked_in', N'completed', N'no_show')),
@@ -115,6 +116,7 @@ END
 GO
 
 /* Profile columns for existing SmartClinic databases. */
+IF COL_LENGTH(N'dbo.appointments', N'id_number') IS NULL ALTER TABLE dbo.appointments ADD id_number NVARCHAR(50) NULL;
 IF COL_LENGTH(N'dbo.patients', N'sex') IS NULL ALTER TABLE dbo.patients ADD sex NVARCHAR(20) NULL;
 IF COL_LENGTH(N'dbo.patients', N'birthdate') IS NULL ALTER TABLE dbo.patients ADD birthdate DATE NULL;
 IF COL_LENGTH(N'dbo.patients', N'year_level') IS NULL ALTER TABLE dbo.patients ADD year_level NVARCHAR(20) NULL;

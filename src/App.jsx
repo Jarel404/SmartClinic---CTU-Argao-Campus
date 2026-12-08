@@ -1,18 +1,21 @@
 import { forgetLastAnswers } from "./components/clinicApi";
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 
 import LoginPage from "./components/LoginPage";
-import CreateAccountPage from "./components/CreateAccountPage";
-import ForgotPasswordPage from "./components/ForgotPasswordPage";
 import ClinicHomePage from "./components/ClinicHomePage";
-import BookingPage from "./components/BookingPage";
-import PatientDashboard from "./components/PatientDashboard";
-import ViewProfile from "./components/ViewProfile";
-import AdminDashboard from "./components/AdminDashboard";
-import SecretaryDashboard from "./components/SecretaryDashboard";
-import NurseDashboard from "./components/NurseDashboard";
-import DoctorDashboard from "./components/DoctorDashboard";
 import { PageCurtain, usePageTransition } from "./components/PageTransition";
+
+// The home and login pages load first. Every other page is a separate file that the
+// browser downloads only when someone opens it, so the first visit (often on a phone) is lighter.
+const CreateAccountPage = lazy(() => import("./components/CreateAccountPage"));
+const ForgotPasswordPage = lazy(() => import("./components/ForgotPasswordPage"));
+const BookingPage = lazy(() => import("./components/BookingPage"));
+const PatientDashboard = lazy(() => import("./components/PatientDashboard"));
+const ViewProfile = lazy(() => import("./components/ViewProfile"));
+const AdminDashboard = lazy(() => import("./components/AdminDashboard"));
+const SecretaryDashboard = lazy(() => import("./components/SecretaryDashboard"));
+const NurseDashboard = lazy(() => import("./components/NurseDashboard"));
+const DoctorDashboard = lazy(() => import("./components/DoctorDashboard"));
 
 // Each staff role has its own page and dashboard file.
 const STAFF_PAGES = ["admin", "secretary", "nurse", "doctor"];
@@ -230,6 +233,27 @@ export default function App() {
     }
   };
 
+  // Changes only the profile picture, so a long or invalid field elsewhere cannot block it.
+  const savePatientPhoto = async (photoUrl) => {
+    if (!session?.accessToken) return { ok: false, message: "Please log in again." };
+    try {
+      const response = await fetch("/api/me/profile/photo", {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${session.accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ photoUrl }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) return { ok: false, message: data?.message || "Could not save the photo." };
+      setPatient((current) => ({ ...current, photoUrl: data.profile.photoUrl }));
+      return { ok: true };
+    } catch {
+      return { ok: false, message: "Could not reach the server. Please try again." };
+    }
+  };
+
   const logout = async (destination = "login") => {
     forgetLastAnswers();
     if (session?.accessToken) {
@@ -280,6 +304,7 @@ export default function App() {
       return (
         <BookingPage
           serviceId={bookingService}
+          accessToken={patient ? session?.accessToken : undefined}
           onBack={() => goTo(patient ? "patient" : "home")}
         />
       );
@@ -315,6 +340,7 @@ export default function App() {
           onBack={() => goTo("patient")}
           onLogout={logout}
           onSaveProfile={savePatientProfile}
+          onSavePhoto={savePatientPhoto}
           accessToken={session?.accessToken}
           onBook={startBooking}
           onChangePassword={() => {
@@ -359,7 +385,9 @@ export default function App() {
   return (
     <>
       {authNotice && page !== "login" && <p role="alert">{authNotice}</p>}
-      {renderPage()}
+      <Suspense fallback={<main aria-busy="true"><p role="status">Loading...</p></main>}>
+        {renderPage()}
+      </Suspense>
       <PageCurtain curtain={curtain} />
     </>
   );

@@ -228,7 +228,7 @@ function Field({ field, value, editing, error, onChange, extra }) {
   );
 }
 
-export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, onChangePassword, onBook, accessToken }) {
+export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, onSavePhoto, onChangePassword, onBook, accessToken }) {
   const results = useMyVisits(accessToken);
   const [view, setView] = useState("profile"); // "profile" or "results"
   const jumpTo = useRef(""); // section to scroll to after leaving My Results
@@ -320,6 +320,18 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
     return true;
   };
 
+  // Saves only the picture. Falls back to saving the whole profile if no photo route is given.
+  const storePhoto = async (photoUrl) => {
+    if (!onSavePhoto) return store({ ...saved, photoUrl });
+    const result = await onSavePhoto(photoUrl);
+    if (result?.ok === false) {
+      notify(result.message || "Could not save the photo", true);
+      return false;
+    }
+    setSaved((previous) => ({ ...previous, photoUrl }));
+    return true;
+  };
+
   const startEdit = (key) => {
     setView("profile");
     if (!editing) setDraft(saved);
@@ -390,8 +402,8 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
     }
     if (file.size > 2 * 1024 * 1024) return notify("The picture must be 2 MB or smaller", true);
     const reader = new FileReader();
-    reader.onload = () => {
-      store({ ...saved, photoUrl: reader.result });
+    reader.onload = async () => {
+      if (!(await storePhoto(reader.result))) return;
       setDraft((previous) => ({ ...previous, photoUrl: reader.result }));
       notify("Photo updated");
     };
@@ -406,7 +418,7 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
       tone: "danger",
     });
     if (!yes) return;
-    store({ ...saved, photoUrl: "" });
+    if (!(await storePhoto(""))) return;
     setDraft((previous) => ({ ...previous, photoUrl: "" }));
     notify("Photo removed");
   };

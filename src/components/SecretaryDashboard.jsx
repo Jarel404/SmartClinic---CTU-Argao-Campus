@@ -283,7 +283,7 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken 
                 empty="Nobody is waiting. New walk-ins will appear here." />
             </section>
 
-            <TodayBookingsCard index={2} {...bookingData} checkedIn={checkedIn}
+            <TodayBookingsCard index={2} {...bookingData} token={accessToken} checkedIn={checkedIn}
               onOpen={(booking) => open("booking", booking)} onCheckIn={(booking) => open("checkin", booking)} onViewAll={() => goTo("bookings")} />
 
             <QuickActions actions={[
@@ -316,7 +316,7 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken 
       )}
 
       {view === "bookings" && (
-        <BookingsPanel {...bookingData} onReload={bookingData.reload} checkedIn={checkedIn}
+        <BookingsPanel {...bookingData} token={accessToken} onReload={bookingData.reload} checkedIn={checkedIn}
           onOpen={(booking) => open("booking", booking)} onCheckIn={(booking) => open("checkin", booking)} />
       )}
 

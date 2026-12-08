@@ -1,0 +1,2250 @@
+diff --git a/Backend/.env.example b/Backend/.env.example
+index 3e8b998..2521be5 100644
+--- a/Backend/.env.example
++++ b/Backend/.env.example
+@@ -4,7 +4,7 @@ PORT=3001
+ SMTP_HOST=smtp.gmail.com
+ SMTP_PORT=587
+ SMTP_USER=smartclinic.ctuargao@gmail.com
+-SMTP_PASSWORD=urtf ugfe pmub kthn
++SMTP_PASSWORD=your-16-letter-app-password
+ # Shown as the sender. For Gmail use the same address, e.g. SmartClinic <yourclinic@gmail.com>
+ MAIL_FROM=SmartClinic <smartclinic.ctuargao@gmail.com>
+ # Alternative to SMTP: a Resend API key (needs a verified domain to email other people).
+@@ -13,3 +13,13 @@ MAIL_FROM=SmartClinic <smartclinic.ctuargao@gmail.com>
+ # SQL Server. Use YOUR own server name (see the name shown when you open SSMS).
+ # LocalDB example:
+ DB_CONNECTION_STRING="Driver={ODBC Driver 17 for SQL Server};Server=(localdb)\MSSQLLocalDB;Database=SmartClinic;Trusted_Connection=yes;TrustServerCertificate=yes;"
++
++# --- Deployment (not needed on your own computer; localhost is always allowed) ---
++# The address(es) of your website, comma separated, exactly as shown in the browser.
++# CORS_ORIGINS=https://smartclinic.example.com
++# Set to 1 only when the API runs behind a reverse proxy that sets X-Forwarded-For.
++# TRUST_PROXY=1
++# Set to 1 when the site is served over HTTPS (adds the Strict-Transport-Security header).
++# FORCE_HTTPS_HEADERS=1
++# New accounts allowed per address per hour (default 5).
++# REGISTER_LIMIT=5
+diff --git a/Backend/app/api/auth.py b/Backend/app/api/auth.py
+index ad7c9ed..140d97f 100644
+--- a/Backend/app/api/auth.py
++++ b/Backend/app/api/auth.py
+@@ -1,6 +1,7 @@
+-from fastapi import APIRouter, Body, Depends, HTTPException
++from fastapi import APIRouter, Body, Depends, HTTPException, Request
+ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+ 
++from app.core import config, rate_limit
+ from app.models.auth import (
+     ForgotPasswordRequest,
+     LoginRequest,
+@@ -44,8 +45,26 @@ def require_staff(
+     return session.user
+ 
+ 
++def optional_session(
++    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
++) -> AuthenticatedSession | None:
++    """The signed-in session if there is a valid one, otherwise None (never an error)."""
++    if credentials is None:
++        return None
++    try:
++        return resolve_session(credentials.credentials)
++    except HTTPException:
++        return None
++
++
+ @router.post("/register", status_code=201)
+-def register(request: RegisterRequest = Body(...)) -> dict[str, str]:
++def register(http_request: Request, request: RegisterRequest = Body(...)) -> dict[str, str]:
++    rate_limit.hit(
++        f"register:{rate_limit.client_address(http_request)}",
++        config.REGISTER_LIMIT,
++        60 * 60,
++        "Too many accounts were created from this connection. Please try again later.",
++    )
+     return register_user(
+         request.id_number,
+         request.full_name,
+diff --git a/Backend/app/api/bookings.py b/Backend/app/api/bookings.py
+index 8181ab9..6095960 100644
+--- a/Backend/app/api/bookings.py
++++ b/Backend/app/api/bookings.py
+@@ -1,6 +1,6 @@
+ from fastapi import APIRouter, Body, Depends, Path, Query
+ 
+-from app.api.auth import require_staff
++from app.api.auth import optional_session, require_staff
+ from app.models.bookings import BookingCreate, BookingUpdate
+ from app.services.booking_service import (
+     cancel_booking,
+@@ -53,8 +53,14 @@ def bookings(
+ 
+ 
+ @router.post("/bookings", status_code=201)
+-def book_appointment(request: BookingCreate = Body(...)) -> dict:
+-    return create_booking(request)
++def book_appointment(
++    request: BookingCreate = Body(...),
++    session=Depends(optional_session),
++) -> dict:
++    # Anyone can book. A signed-in patient's ID number is saved with the booking (taken from
++    # the session, never from the request) so staff can see that patient's profile photo.
++    id_number = session.user["idNumber"] if session and session.user["role"] == "user" else None
++    return create_booking(request, id_number)
+ 
+ 
+ @router.get("/bookings/{reference}")
+diff --git a/Backend/app/api/clinic.py b/Backend/app/api/clinic.py
+index a7873e2..ce3bd18 100644
+--- a/Backend/app/api/clinic.py
++++ b/Backend/app/api/clinic.py
+@@ -4,6 +4,7 @@ from app.api.auth import require_session, require_staff
+ from app.models.clinic import (
+     BookingCheckIn,
+     ConsultationIn,
++    PhotoUpdate,
+     ProfileUpdate,
+     StageChange,
+     VisitCreate,
+@@ -128,3 +129,12 @@ def save_my_profile(
+     user: dict = Depends(_patient_only),
+ ) -> dict:
+     return {"profile": clinic_service.update_profile(user, request.model_dump())}
++
++
++@router.patch("/me/profile/photo")
++def save_my_photo(
++    request: PhotoUpdate = Body(...),
++    user: dict = Depends(_patient_only),
++) -> dict:
++    """Set or remove only the profile picture (the rest of the profile is left alone)."""
++    return {"profile": clinic_service.update_photo(user, request.photoUrl)}
+diff --git a/Backend/app/core/config.py b/Backend/app/core/config.py
+index 73cf859..b30d267 100644
+--- a/Backend/app/core/config.py
++++ b/Backend/app/core/config.py
+@@ -16,4 +16,19 @@ SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+ SMTP_USER = os.getenv("SMTP_USER", "").strip()
+ SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "").replace(" ", "")
+ DEMO_EMAIL = os.getenv("DEMO_EMAIL", "").strip().lower()
+-DEMO_OTP = os.getenv("DEMO_OTP", "").strip()
+\ No newline at end of file
++DEMO_OTP = os.getenv("DEMO_OTP", "").strip()
++
++# Websites allowed to call the API from a browser, comma separated, for example
++# CORS_ORIGINS=https://smartclinic.example.com. localhost is always allowed for development.
++CORS_ORIGINS = [
++    origin.strip().rstrip("/")
++    for origin in os.getenv("CORS_ORIGINS", "").split(",")
++    if origin.strip()
++]
++# Set TRUST_PROXY=1 only when a reverse proxy (nginx, a host's load balancer) sits in front of
++# the API and sets X-Forwarded-For. Otherwise every visitor could fake their address.
++TRUST_PROXY = os.getenv("TRUST_PROXY", "").strip().lower() in {"1", "true", "yes"}
++# Sets HSTS (HTTPS only) when the site is served over HTTPS.
++FORCE_HTTPS_HEADERS = os.getenv("FORCE_HTTPS_HEADERS", "").strip().lower() in {"1", "true", "yes"}
++# New accounts allowed per address per hour.
++REGISTER_LIMIT = int(os.getenv("REGISTER_LIMIT", "5"))
+diff --git a/Backend/app/core/rate_limit.py b/Backend/app/core/rate_limit.py
+new file mode 100644
+index 0000000..0327abf
+--- /dev/null
++++ b/Backend/app/core/rate_limit.py
+@@ -0,0 +1,47 @@
++"""A small in-memory rate limit for routes that have no account to count against.
++
++Registration has no ID number to lock, so it is limited per client address instead.
++The counters live in this process only: they reset when the backend restarts, and
++each worker process counts on its own. That is enough to slow down a script that
++creates accounts in bulk.
++"""
++
++import threading
++import time
++from collections import defaultdict, deque
++
++from fastapi import HTTPException, Request
++
++from app.core import config
++
++_lock = threading.Lock()
++_hits: dict[str, deque] = defaultdict(deque)
++
++
++def client_address(request: Request) -> str:
++    if config.TRUST_PROXY:
++        forwarded = request.headers.get("x-forwarded-for", "")
++        if forwarded.strip():
++            return forwarded.split(",")[0].strip()
++    return request.client.host if request.client else "unknown"
++
++
++def hit(key: str, limit: int, window_seconds: int, message: str) -> None:
++    """Count one request for this key and raise 429 once the limit is passed."""
++    now = time.monotonic()
++    with _lock:
++        recent = _hits[key]
++        while recent and now - recent[0] > window_seconds:
++            recent.popleft()
++        if len(recent) >= limit:
++            wait = max(1, int(window_seconds - (now - recent[0])))
++            raise HTTPException(
++                status_code=429, detail=message, headers={"Retry-After": str(wait)}
++            )
++        recent.append(now)
++
++
++def reset() -> None:
++    """Forget every counter (used by the tests)."""
++    with _lock:
++        _hits.clear()
+diff --git a/Backend/app/main.py b/Backend/app/main.py
+index 280f77a..ce6eb43 100644
+--- a/Backend/app/main.py
++++ b/Backend/app/main.py
+@@ -3,6 +3,7 @@ from fastapi.exceptions import RequestValidationError
+ from fastapi.middleware.cors import CORSMiddleware
+ from fastapi.responses import JSONResponse
+ 
++from app.core import config
+ from app.api.admin import router as admin_router
+ from app.api.auth import router as auth_router
+ from app.api.bookings import router as bookings_router
+@@ -17,14 +18,34 @@ from app.api.inventory import router as inventory_router
+ 
+ app = FastAPI(title="SmartClinic API")
+ 
+-# The React dev server (Vite) runs on a different port, so allow local origins.
++# The React dev server (Vite) runs on a different port, so local origins are always allowed.
++# For a deployed site, list its address in CORS_ORIGINS (see Backend/.env.example).
+ app.add_middleware(
+     CORSMiddleware,
++    allow_origins=config.CORS_ORIGINS,
+     allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
+     allow_methods=["*"],
+     allow_headers=["*"],
+ )
+ 
++
++@app.middleware("http")
++async def security_headers(request: Request, call_next):
++    """Standard browser protections on every response."""
++    response = await call_next(request)
++    headers = response.headers
++    headers.setdefault("X-Content-Type-Options", "nosniff")
++    headers.setdefault("X-Frame-Options", "DENY")
++    headers.setdefault("Referrer-Policy", "no-referrer")
++    headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
++    headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
++    if request.url.path.startswith("/api"):
++        # Patient data and sessions must never be kept by a browser or proxy cache.
++        headers.setdefault("Cache-Control", "no-store")
++    if config.FORCE_HTTPS_HEADERS:
++        headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
++    return response
++
+ app.include_router(announcements_router, prefix="/api")
+ app.include_router(auth_router, prefix="/api")
+ app.include_router(admin_router, prefix="/api")
+diff --git a/Backend/app/models/clinic.py b/Backend/app/models/clinic.py
+index 996204c..6b64d17 100644
+--- a/Backend/app/models/clinic.py
++++ b/Backend/app/models/clinic.py
+@@ -1,6 +1,7 @@
++import re
+ from typing import Literal, Optional, Union
+ 
+-from pydantic import BaseModel, Field
++from pydantic import BaseModel, Field, field_validator
+ 
+ PatientType = Literal["Student", "Teacher", "Worker", "Other"]
+ Stage = Literal["Check-In", "With Nurse", "With Doctor", "Done"]
+@@ -60,6 +61,22 @@ class ProfileUpdate(BaseModel):
+     photoUrl: Optional[str] = Field(default="", max_length=2_800_000)
+ 
+ 
++_PHOTO_PATTERN = re.compile(r"data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+")
++
++
++class PhotoUpdate(BaseModel):
++    """Change only the profile picture, so the other profile fields cannot block it."""
++
++    photoUrl: str = Field(default="", max_length=2_800_000)
++
++    @field_validator("photoUrl")
++    @classmethod
++    def _photo_or_empty(cls, value: str) -> str:
++        if value and not _PHOTO_PATTERN.fullmatch(value):
++            raise ValueError("The picture must be a PNG, JPG or WEBP image.")
++        return value
++
++
+ class VitalsIn(BaseModel):
+     bloodPressure: Optional[str] = Field(default="", max_length=10)
+     temperature: Optional[str] = Field(default="", max_length=10)
+diff --git a/Backend/app/repositories/booking_repository.py b/Backend/app/repositories/booking_repository.py
+index 96653de..77aeb50 100644
+--- a/Backend/app/repositories/booking_repository.py
++++ b/Backend/app/repositories/booking_repository.py
+@@ -21,7 +21,7 @@ SERVICE_NAMES = {
+ 
+ _COLUMNS = """
+     booking_reference, service, appointment_date, appointment_time,
+-    end_time, patient_name, phone, notes, created_at, status
++    end_time, patient_name, phone, notes, created_at, status, id_number
+ """
+ 
+ 
+@@ -38,6 +38,7 @@ def _booking_from_row(row: pyodbc.Row) -> dict:
+         "notes": row[7] or "",
+         "createdAt": row[8].isoformat(timespec="milliseconds") + "Z",
+         "status": row[9],
++        "idNumber": row[10] or "",
+     }
+ 
+ 
+@@ -89,8 +90,8 @@ def create_booking(booking: dict) -> None:
+                     """
+                     INSERT INTO dbo.appointments
+                       (booking_reference, service, appointment_date, appointment_time,
+-                       end_time, patient_name, phone, notes)
+-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
++                       end_time, patient_name, phone, notes, id_number)
++                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     """,
+                     booking["reference"],
+                     booking["service"],
+@@ -100,6 +101,7 @@ def create_booking(booking: dict) -> None:
+                     booking["name"],
+                     booking["phone"],
+                     booking["notes"],
++                    booking.get("idNumber") or None,
+                 )
+     except pyodbc.IntegrityError as error:
+         raise _slot_taken() from error
+diff --git a/Backend/app/repositories/clinic_repository.py b/Backend/app/repositories/clinic_repository.py
+index 80b0912..743c24d 100644
+--- a/Backend/app/repositories/clinic_repository.py
++++ b/Backend/app/repositories/clinic_repository.py
+@@ -534,6 +534,7 @@ def get_photo_by_id_number(id_number: str, visit_date: str) -> str:
+               AND (
+                 EXISTS (SELECT 1 FROM dbo.document_requests r WHERE r.patient_id = a.account_id)
+                 OR EXISTS (SELECT 1 FROM dbo.medical_clearances c WHERE c.patient_id = a.account_id)
++                OR EXISTS (SELECT 1 FROM dbo.appointments b WHERE LOWER(b.id_number) = LOWER(a.id_number))
+                 OR EXISTS (SELECT 1 FROM dbo.visits v WHERE v.patient_id = p.patient_id AND v.visit_date = ?)
+               )
+             """,
+diff --git a/Backend/app/services/booking_service.py b/Backend/app/services/booking_service.py
+index 839a4b2..9688b41 100644
+--- a/Backend/app/services/booking_service.py
++++ b/Backend/app/services/booking_service.py
+@@ -173,7 +173,7 @@ def get_availability(value: str) -> dict:
+     return {**_day_info(value), "slotMinutes": SLOT_MINUTES}
+ 
+ 
+-def create_booking(request: BookingCreate) -> dict:
++def create_booking(request: BookingCreate, id_number: str | None = None) -> dict:
+     try:
+         service = BookingService(request.service)
+     except ValueError:
+@@ -238,6 +238,7 @@ def create_booking(request: BookingCreate) -> dict:
+             "name": name,
+             "phone": phone,
+             "notes": notes,
++            "idNumber": id_number or "",
+             "status": "booked",
+             "createdAt": (
+                 datetime.now(timezone.utc)
+diff --git a/Backend/app/services/clinic_service.py b/Backend/app/services/clinic_service.py
+index b004e6e..e348c00 100644
+--- a/Backend/app/services/clinic_service.py
++++ b/Backend/app/services/clinic_service.py
+@@ -100,6 +100,28 @@ def update_profile(user: dict, profile: dict) -> dict:
+     return profile
+ 
+ 
++_PROFILE_DEFAULTS = {
++    "patientType": "Other", "sex": "", "birthdate": "", "homeAddress": "", "course": "",
++    "yearLevel": "", "section": "", "department": "", "position": "", "emergencyName": "",
++    "emergencyRelationship": "", "emergencyPhone": "", "bloodType": "", "priorityCategory": "",
++    "allergies": "", "medications": "", "conditions": "", "photoUrl": "",
++}
++
++
++def update_photo(user: dict, photo_url: str) -> dict:
++    """Save only the profile picture. The other saved fields are written back unchanged."""
++    profile = {
++        **_PROFILE_DEFAULTS,
++        "fullName": user["fullName"], "email": user["email"], "phone": user["phone"],
++        **(repo.get_profile(user["idNumber"]) or {}),
++    }
++    profile["photoUrl"] = photo_url
++    repo.upsert_profile(user["idNumber"], profile)
++    profile["idNumber"] = user["idNumber"]
++    profile.setdefault("role", "user")
++    return profile
++
++
+ def _log(user: dict, text: str) -> None:
+     repo.add_activity(text, user["role"], user["idNumber"])
+ 
+diff --git a/Backend/database/schema.sql b/Backend/database/schema.sql
+index 2ee9fa4..8ab2068 100644
+--- a/Backend/database/schema.sql
++++ b/Backend/database/schema.sql
+@@ -59,6 +59,7 @@ BEGIN
+         patient_name       NVARCHAR(80)  NOT NULL,
+         phone              NVARCHAR(30)  NOT NULL,
+         notes              NVARCHAR(300) NULL,
++        id_number          NVARCHAR(50)  NULL,   -- the signed-in patient who booked (for the profile photo)
+         status             NVARCHAR(20)  NOT NULL
+             CONSTRAINT DF_appointments_status DEFAULT (N'booked')
+             CONSTRAINT CK_appointments_status CHECK (status IN (N'booked', N'checked_in', N'completed', N'no_show')),
+@@ -115,6 +116,7 @@ END
+ GO
+ 
+ /* Profile columns for existing SmartClinic databases. */
++IF COL_LENGTH(N'dbo.appointments', N'id_number') IS NULL ALTER TABLE dbo.appointments ADD id_number NVARCHAR(50) NULL;
+ IF COL_LENGTH(N'dbo.patients', N'sex') IS NULL ALTER TABLE dbo.patients ADD sex NVARCHAR(20) NULL;
+ IF COL_LENGTH(N'dbo.patients', N'birthdate') IS NULL ALTER TABLE dbo.patients ADD birthdate DATE NULL;
+ IF COL_LENGTH(N'dbo.patients', N'year_level') IS NULL ALTER TABLE dbo.patients ADD year_level NVARCHAR(20) NULL;
+diff --git a/Backend/tests/conftest.py b/Backend/tests/conftest.py
+index 379c28d..c82948f 100644
+--- a/Backend/tests/conftest.py
++++ b/Backend/tests/conftest.py
+@@ -28,6 +28,9 @@ DEMO_ACCOUNTS = [
+ 
+ @pytest.fixture(autouse=True)
+ def fake_database(monkeypatch):
++    from app.core import rate_limit
++
++    rate_limit.reset()
+     accounts: dict[str, dict] = {}
+     bookings: list[dict] = []
+ 
+diff --git a/Backend/tests/test_hardening.py b/Backend/tests/test_hardening.py
+new file mode 100644
+index 0000000..77da716
+--- /dev/null
++++ b/Backend/tests/test_hardening.py
+@@ -0,0 +1,189 @@
++"""Photo-only upload, CORS, security headers, registration limit, and booking avatars."""
++
++from datetime import timedelta
++
++from fastapi.testclient import TestClient
++
++from app.core import config
++from app.main import app
++from app.services.booking_service import _manila_now
++
++PHOTO = "data:image/png;base64,iVBORw0KGgo="
++
++
++def _login(client, id_number, password, role):
++    response = client.post(
++        "/api/login", json={"idNumber": id_number, "password": password, "role": role}
++    )
++    assert response.status_code == 200
++    return {"Authorization": f"Bearer {response.json()['accessToken']}"}
++
++
++def _patient(client):
++    return _login(client, "CTU-2026-0001", "Patient123!", "user")
++
++
++def _register(client, n):
++    return client.post(
++        "/api/register",
++        json={
++            "idNumber": f"CTU-NEW-{n}", "fullName": f"New Person {n}",
++            "email": f"new{n}@example.com", "phone": "09123456789", "password": "Password123!",
++        },
++    )
++
++
++# ---------------------------------------------------------------- profile photo
++
++
++def test_photo_can_be_saved_and_removed_without_the_other_profile_fields():
++    client = TestClient(app)
++    patient = _patient(client)
++
++    saved = client.patch("/api/me/profile/photo", json={"photoUrl": PHOTO}, headers=patient)
++    assert saved.status_code == 200
++    assert saved.json()["profile"]["photoUrl"] == PHOTO
++    assert client.get("/api/me/profile", headers=patient).json()["photoUrl"] == PHOTO
++
++    removed = client.patch("/api/me/profile/photo", json={"photoUrl": ""}, headers=patient)
++    assert removed.status_code == 200
++    assert client.get("/api/me/profile", headers=patient).json()["photoUrl"] == ""
++
++
++def test_photo_upload_keeps_the_rest_of_the_profile():
++    client = TestClient(app)
++    patient = _patient(client)
++    profile = client.get("/api/me/profile", headers=patient).json()
++    body = {
++        "fullName": profile["fullName"], "email": profile["email"], "phone": profile["phone"],
++        "patientType": "Student", "allergies": "Seafood",
++    }
++    assert client.patch("/api/me/profile", json=body, headers=patient).status_code == 200
++
++    client.patch("/api/me/profile/photo", json={"photoUrl": PHOTO}, headers=patient)
++
++    after = client.get("/api/me/profile", headers=patient).json()
++    assert after["allergies"] == "Seafood" and after["patientType"] == "Student"
++    assert after["photoUrl"] == PHOTO
++
++
++def test_photo_must_be_an_image_and_a_patient_must_be_signed_in():
++    client = TestClient(app)
++    patient = _patient(client)
++
++    bad = client.patch("/api/me/profile/photo", json={"photoUrl": "http://x/y.png"}, headers=patient)
++    assert bad.status_code == 422
++    script = client.patch(
++        "/api/me/profile/photo", json={"photoUrl": "data:text/html;base64,PHNjcmlwdD4="}, headers=patient
++    )
++    assert script.status_code == 422
++    assert client.patch("/api/me/profile/photo", json={"photoUrl": PHOTO}).status_code == 401
++    staff = _login(client, "SC-NURSE-001", "Staff123!", "nurse")
++    assert client.patch("/api/me/profile/photo", json={"photoUrl": PHOTO}, headers=staff).status_code == 403
++
++
++# ------------------------------------------------------------------------ CORS
++
++
++def test_cors_allows_localhost_and_configured_origins_only(monkeypatch):
++    client = TestClient(app)
++    ask = lambda origin: client.options(  # noqa: E731
++        "/api/services",
++        headers={"Origin": origin, "Access-Control-Request-Method": "GET"},
++    )
++    assert ask("http://localhost:5173").headers.get("access-control-allow-origin") == "http://localhost:5173"
++    assert "access-control-allow-origin" not in ask("https://evil.example").headers
++
++
++def test_cors_origins_setting_is_read_from_the_environment(monkeypatch):
++    import importlib
++
++    monkeypatch.setenv("CORS_ORIGINS", "https://clinic.example.com/, https://www.example.com")
++    try:
++        reloaded = importlib.reload(config)
++        assert reloaded.CORS_ORIGINS == ["https://clinic.example.com", "https://www.example.com"]
++    finally:
++        monkeypatch.delenv("CORS_ORIGINS")
++        importlib.reload(config)
++
++
++# ------------------------------------------------------------- security headers
++
++
++def test_security_headers_are_on_api_responses():
++    response = TestClient(app).get("/api/services")
++    assert response.headers["x-content-type-options"] == "nosniff"
++    assert response.headers["x-frame-options"] == "DENY"
++    assert response.headers["referrer-policy"] == "no-referrer"
++    assert response.headers["cache-control"] == "no-store"
++    assert "strict-transport-security" not in response.headers
++
++
++def test_hsts_is_added_when_enabled(monkeypatch):
++    monkeypatch.setattr(config, "FORCE_HTTPS_HEADERS", True)
++    assert "strict-transport-security" in TestClient(app).get("/api/services").headers
++
++
++# ------------------------------------------------------------ registration limit
++
++
++def test_registration_is_rate_limited_per_address(monkeypatch):
++    monkeypatch.setattr(config, "REGISTER_LIMIT", 3)
++    client = TestClient(app)
++    assert [_register(client, n).status_code for n in range(3)] == [201, 201, 201]
++
++    blocked = _register(client, 99)
++    assert blocked.status_code == 429
++    assert "Too many" in blocked.json()["message"]
++    assert int(blocked.headers["retry-after"]) > 0
++
++
++def test_forwarded_address_is_ignored_unless_the_proxy_is_trusted(monkeypatch):
++    monkeypatch.setattr(config, "REGISTER_LIMIT", 1)
++    client = TestClient(app)
++    first = client.post("/api/register", headers={"X-Forwarded-For": "1.1.1.1"}, json={
++        "idNumber": "CTU-A", "fullName": "Person A", "email": "a@example.com",
++        "phone": "09123456789", "password": "Password123!"})
++    second = client.post("/api/register", headers={"X-Forwarded-For": "2.2.2.2"}, json={
++        "idNumber": "CTU-B", "fullName": "Person B", "email": "b@example.com",
++        "phone": "09123456789", "password": "Password123!"})
++    assert first.status_code == 201 and second.status_code == 429  # faking the header does not help
++
++    monkeypatch.setattr(config, "TRUST_PROXY", True)
++    third = client.post("/api/register", headers={"X-Forwarded-For": "3.3.3.3"}, json={
++        "idNumber": "CTU-C", "fullName": "Person C", "email": "c@example.com",
++        "phone": "09123456789", "password": "Password123!"})
++    assert third.status_code == 201
++
++
++# -------------------------------------------------------------- booking avatars
++
++
++def _book(client, headers=None, time="08:00", phone="09123456789"):
++    day = _manila_now().date() + timedelta(days=1)
++    while day.weekday() == 6:
++        day += timedelta(days=1)
++    return client.post(
++        "/api/bookings",
++        headers=headers or {},
++        json={"service": "consultation", "date": day.isoformat(), "time": time,
++              "name": "Demo Patient", "phone": phone},
++    )
++
++
++def test_booking_made_while_signed_in_keeps_the_patient_id_number():
++    client = TestClient(app)
++    booked = _book(client, _patient(client))
++    assert booked.status_code == 201
++    assert booked.json()["idNumber"] == "CTU-2026-0001"
++
++    secretary = _login(client, "SC-SECRETARY-001", "Staff123!", "secretary")
++    listed = client.get("/api/bookings", headers=secretary).json()["bookings"]
++    assert listed[0]["idNumber"] == "CTU-2026-0001"
++
++
++def test_guest_booking_has_no_id_number_and_a_bad_token_is_ignored():
++    client = TestClient(app)
++    assert _book(client).json()["idNumber"] == ""
++    bad = _book(client, {"Authorization": "Bearer not-a-real-token"}, time="10:00")
++    assert bad.status_code == 201 and bad.json()["idNumber"] == ""
+diff --git a/package-lock.json b/package-lock.json
+index 0ebb409..8130e23 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -8,11 +8,8 @@
+       "name": "smartclinic",
+       "version": "0.0.0",
+       "dependencies": {
+-        "bcryptjs": "^3.0.3",
+-        "express": "^5.3.0",
+         "react": "^19.3.1",
+-        "react-dom": "^19.3.1",
+-        "resend": "^6.40.1"
++        "react-dom": "^19.3.1"
+       },
+       "devDependencies": {
+         "@types/react": "^19.3.0",
+@@ -159,9 +156,6 @@
+         "arm64"
+       ],
+       "dev": true,
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -179,9 +173,6 @@
+         "arm64"
+       ],
+       "dev": true,
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -199,9 +190,6 @@
+         "ppc64"
+       ],
+       "dev": true,
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -219,9 +207,6 @@
+         "riscv64"
+       ],
+       "dev": true,
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -239,9 +224,6 @@
+         "riscv64"
+       ],
+       "dev": true,
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -259,9 +241,6 @@
+         "s390x"
+       ],
+       "dev": true,
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -279,9 +258,6 @@
+         "x64"
+       ],
+       "dev": true,
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -299,9 +275,6 @@
+         "x64"
+       ],
+       "dev": true,
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -489,9 +462,6 @@
+         "arm64"
+       ],
+       "dev": true,
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -509,9 +479,6 @@
+         "arm64"
+       ],
+       "dev": true,
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -529,9 +496,6 @@
+         "ppc64"
+       ],
+       "dev": true,
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -549,9 +513,6 @@
+         "s390x"
+       ],
+       "dev": true,
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -569,9 +530,6 @@
+         "x64"
+       ],
+       "dev": true,
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -589,9 +547,6 @@
+         "x64"
+       ],
+       "dev": true,
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -676,12 +631,6 @@
+       "dev": true,
+       "license": "MIT"
+     },
+-    "node_modules/@stablelib/base64": {
+-      "version": "1.0.1",
+-      "resolved": "https://registry.npmjs.org/@stablelib/base64/-/base64-1.0.1.tgz",
+-      "integrity": "sha512-1bnPQqSxSuc3Ii6MhBysoWCg58j97aUjuCSZrGSmDxNqtytIi0k8utUenAwTZN4V5mXXYGsVUI9zeBqy+jBOSQ==",
+-      "license": "MIT"
+-    },
+     "node_modules/@types/react": {
+       "version": "19.3.3",
+       "resolved": "https://registry.npmjs.org/@types/react/-/react-19.3.3.tgz",
+@@ -732,134 +681,6 @@
+         }
+       }
+     },
+-    "node_modules/accepts": {
+-      "version": "2.0.0",
+-      "resolved": "https://registry.npmjs.org/accepts/-/accepts-2.0.0.tgz",
+-      "integrity": "sha512-5cvg6CtKwfgdmVqY1WIiXKc3Q1bkRqGLi+2W/6ao+6Y7gu/RCwRuAhGEzh5B4KlszSuTLgZYuqFqo5bImjNKng==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "mime-types": "^3.0.0",
+-        "negotiator": "^1.0.0"
+-      },
+-      "engines": {
+-        "node": ">= 0.6"
+-      }
+-    },
+-    "node_modules/bcryptjs": {
+-      "version": "3.0.3",
+-      "resolved": "https://registry.npmjs.org/bcryptjs/-/bcryptjs-3.0.3.tgz",
+-      "integrity": "sha512-GlF5wPWnSa/X5LKM1o0wz0suXIINz1iHRLvTS+sLyi7XPbe5ycmYI3DlZqVGZZtDgl4DmasFg7gOB3JYbphV5g==",
+-      "license": "BSD-3-Clause",
+-      "bin": {
+-        "bcrypt": "bin/bcrypt"
+-      }
+-    },
+-    "node_modules/body-parser": {
+-      "version": "2.4.0",
+-      "resolved": "https://registry.npmjs.org/body-parser/-/body-parser-2.4.0.tgz",
+-      "integrity": "sha512-Ifk1KcLrxaGt1occQagQNFNNOqRt1LFuehEnHHzB8Z6cRgIxRU1TBaiIsUiCdA+gy5PL7Y1IX31DNKkRmxtXjQ==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "bytes": "^3.1.2",
+-        "content-type": "^2.1.0",
+-        "debug": "^4.4.3",
+-        "http-errors": "^2.0.1",
+-        "iconv-lite": "^0.7.3",
+-        "on-finished": "^2.4.1",
+-        "qs": "^6.16.1",
+-        "raw-body": "^3.0.2",
+-        "type-is": "^2.1.0"
+-      },
+-      "engines": {
+-        "node": ">=18"
+-      },
+-      "funding": {
+-        "type": "opencollective",
+-        "url": "https://opencollective.com/express"
+-      }
+-    },
+-    "node_modules/bytes": {
+-      "version": "3.1.2",
+-      "resolved": "https://registry.npmjs.org/bytes/-/bytes-3.1.2.tgz",
+-      "integrity": "sha512-/Nf7TyzTx6S3yRJObOAV7956r8cr2+Oj8AC5dt8wSP3BQAoeX58NoHyCU8P8zGkNXStjTSi6fzO6F0pBdcYbEg==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">= 0.8"
+-      }
+-    },
+-    "node_modules/call-bind-apply-helpers": {
+-      "version": "1.0.2",
+-      "resolved": "https://registry.npmjs.org/call-bind-apply-helpers/-/call-bind-apply-helpers-1.0.2.tgz",
+-      "integrity": "sha512-Sp1ablJ0ivDkSzjcaJdxEunN5/XvksFJ2sMBFfq6x0ryhQV/2b/KwFe21cMpmHtPOSij8K99/wSfoEuTObmuMQ==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "es-errors": "^1.3.0",
+-        "function-bind": "^1.1.2"
+-      },
+-      "engines": {
+-        "node": ">= 0.4"
+-      }
+-    },
+-    "node_modules/call-bound": {
+-      "version": "1.0.4",
+-      "resolved": "https://registry.npmjs.org/call-bound/-/call-bound-1.0.4.tgz",
+-      "integrity": "sha512-+ys997U96po4Kx/ABpBCqhA9EuxJaQWDQg7295H4hBphv3IZg0boBKuwYpt4YXp6MZ5AmZQnU/tyMTlRpaSejg==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "call-bind-apply-helpers": "^1.0.2",
+-        "get-intrinsic": "^1.3.0"
+-      },
+-      "engines": {
+-        "node": ">= 0.4"
+-      },
+-      "funding": {
+-        "url": "https://github.com/sponsors/ljharb"
+-      }
+-    },
+-    "node_modules/content-disposition": {
+-      "version": "2.0.1",
+-      "resolved": "https://registry.npmjs.org/content-disposition/-/content-disposition-2.0.1.tgz",
+-      "integrity": "sha512-e+H0ZXHSWYrENhQzw1LPuP4oF5MzVKmDU6d3hxlvaPEYLLg62MxtQNPRx4SYSuYJSBUgnQIG4HIN2tEtNv7Dog==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">=18"
+-      },
+-      "funding": {
+-        "type": "opencollective",
+-        "url": "https://opencollective.com/express"
+-      }
+-    },
+-    "node_modules/content-type": {
+-      "version": "2.1.0",
+-      "resolved": "https://registry.npmjs.org/content-type/-/content-type-2.1.0.tgz",
+-      "integrity": "sha512-mj7UPXE0jaqaOsukNZRUEfEi2AcL7C/vwmwcHV0O97eO1E1pxBZuyjlZrx5seTaNBg1U6+o35wpa35Qfcc+7ag==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">=18"
+-      },
+-      "funding": {
+-        "type": "opencollective",
+-        "url": "https://opencollective.com/express"
+-      }
+-    },
+-    "node_modules/cookie": {
+-      "version": "0.7.2",
+-      "resolved": "https://registry.npmjs.org/cookie/-/cookie-0.7.2.tgz",
+-      "integrity": "sha512-yki5XnKuf750l50uGTllt6kKILY4nQ1eNIQatoXEByZ5dWgnKqbnqmTrBE5B4N7lrMJKQ2ytWMiTO2o0v6Ew/w==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">= 0.6"
+-      }
+-    },
+-    "node_modules/cookie-signature": {
+-      "version": "1.2.2",
+-      "resolved": "https://registry.npmjs.org/cookie-signature/-/cookie-signature-1.2.2.tgz",
+-      "integrity": "sha512-D76uU73ulSXrD1UXF4KE2TMxVVwhsnCgfAyTg9k8P6KGZjlXKrOLe4dJQKI3Bxi5wjesZoFXJWElNWBjPZMbhg==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">=6.6.0"
+-      }
+-    },
+     "node_modules/csstype": {
+       "version": "3.2.4",
+       "resolved": "https://registry.npmjs.org/csstype/-/csstype-3.2.4.tgz",
+@@ -867,32 +688,6 @@
+       "dev": true,
+       "license": "MIT"
+     },
+-    "node_modules/debug": {
+-      "version": "4.4.3",
+-      "resolved": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
+-      "integrity": "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "ms": "^2.1.3"
+-      },
+-      "engines": {
+-        "node": ">=6.0"
+-      },
+-      "peerDependenciesMeta": {
+-        "supports-color": {
+-          "optional": true
+-        }
+-      }
+-    },
+-    "node_modules/depd": {
+-      "version": "2.0.0",
+-      "resolved": "https://registry.npmjs.org/depd/-/depd-2.0.0.tgz",
+-      "integrity": "sha512-g7nH6P6dyDioJogAAGprGpCtVImJhpPk/roCzdb3fIh61/s/nPsfR6onyMwkCAR/OlC3yBC0lESvUoQEAssIrw==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">= 0.8"
+-      }
+-    },
+     "node_modules/detect-libc": {
+       "version": "2.1.2",
+       "resolved": "https://registry.npmjs.org/detect-libc/-/detect-libc-2.1.2.tgz",
+@@ -903,133 +698,6 @@
+         "node": ">=8"
+       }
+     },
+-    "node_modules/dunder-proto": {
+-      "version": "1.0.1",
+-      "resolved": "https://registry.npmjs.org/dunder-proto/-/dunder-proto-1.0.1.tgz",
+-      "integrity": "sha512-KIN/nDJBQRcXw0MLVhZE9iQHmG68qAVIBg9CqmUYjmQIhgij9U5MFvrqkUL5FbtyyzZuOeOt0zdeRe4UY7ct+A==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "call-bind-apply-helpers": "^1.0.1",
+-        "es-errors": "^1.3.0",
+-        "gopd": "^1.2.0"
+-      },
+-      "engines": {
+-        "node": ">= 0.4"
+-      }
+-    },
+-    "node_modules/ee-first": {
+-      "version": "1.1.1",
+-      "resolved": "https://registry.npmjs.org/ee-first/-/ee-first-1.1.1.tgz",
+-      "integrity": "sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow==",
+-      "license": "MIT"
+-    },
+-    "node_modules/encodeurl": {
+-      "version": "2.0.3",
+-      "resolved": "https://registry.npmjs.org/encodeurl/-/encodeurl-2.0.3.tgz",
+-      "integrity": "sha512-mIteYONiEfc4xWf2F1WXovh1c8npzS00vNeiUPdwFF+QlVJni+gNvpQltLMQhob8rew/bWWc/bGTuUr0EUGt0w==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">= 0.8"
+-      },
+-      "funding": {
+-        "type": "opencollective",
+-        "url": "https://opencollective.com/express"
+-      }
+-    },
+-    "node_modules/es-define-property": {
+-      "version": "1.0.1",
+-      "resolved": "https://registry.npmjs.org/es-define-property/-/es-define-property-1.0.1.tgz",
+-      "integrity": "sha512-e3nRfgfUZ4rNGL232gUgX06QNyyez04KdjFrF+LTRoOXmrOgFKDg4BCdsjW8EnT69eqdYGmRpJwiPVYNrCaW3g==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">= 0.4"
+-      }
+-    },
+-    "node_modules/es-errors": {
+-      "version": "1.3.0",
+-      "resolved": "https://registry.npmjs.org/es-errors/-/es-errors-1.3.0.tgz",
+-      "integrity": "sha512-Zf5H2Kxt2xjTvbJvP2ZWLEICxA6j+hAmMzIlypy4xcBg1vKVnx89Wy0GbS+kf5cwCVFFzdCFh2XSCFNULS6csw==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">= 0.4"
+-      }
+-    },
+-    "node_modules/es-object-atoms": {
+-      "version": "1.1.2",
+-      "resolved": "https://registry.npmjs.org/es-object-atoms/-/es-object-atoms-1.1.2.tgz",
+-      "integrity": "sha512-HWcBoN6NileqtSydK2FqHbS/LoDd2pqrnQHLyJzBj4kOp/ky2MWMN694xOfkK8/SnUsW2DH7EfyVlydKCsm1Zw==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "es-errors": "^1.3.0"
+-      },
+-      "engines": {
+-        "node": ">= 0.4"
+-      }
+-    },
+-    "node_modules/escape-html": {
+-      "version": "1.0.3",
+-      "resolved": "https://registry.npmjs.org/escape-html/-/escape-html-1.0.3.tgz",
+-      "integrity": "sha512-NiSupZ4OeuGwr68lGIeym/ksIZMJodUGOSCZ/FSnTxcrekbvqrgdUxlJOMpijaKZVjAJrWrGs/6Jy8OMuyj9ow==",
+-      "license": "MIT"
+-    },
+-    "node_modules/etag": {
+-      "version": "1.8.1",
+-      "resolved": "https://registry.npmjs.org/etag/-/etag-1.8.1.tgz",
+-      "integrity": "sha512-aIL5Fx7mawVa300al2BnEE4iNvo1qETxLrPI/o05L7z6go7fCw1J6EQmbK4FmJ2AS7kgVF/KEZWufBfdClMcPg==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">= 0.6"
+-      }
+-    },
+-    "node_modules/express": {
+-      "version": "5.3.0",
+-      "resolved": "https://registry.npmjs.org/express/-/express-5.3.0.tgz",
+-      "integrity": "sha512-qCqy1xSoaugxOD4IVHb1ZWdkvCF2W3aE2okKouWj8VwJ+ztskSiXoBnCSJqfKT+cVPJhuJqe9YLbY425+Zh00g==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "accepts": "^2.0.0",
+-        "body-parser": "^2.3.0",
+-        "content-disposition": "^2.0.1",
+-        "content-type": "^2.0.0",
+-        "cookie": "^0.7.1",
+-        "cookie-signature": "^1.2.1",
+-        "debug": "^4.4.0",
+-        "depd": "^2.0.0",
+-        "encodeurl": "^2.0.0",
+-        "escape-html": "^1.0.3",
+-        "etag": "^1.8.1",
+-        "finalhandler": "^2.1.0",
+-        "fresh": "^2.0.0",
+-        "http-errors": "^2.0.0",
+-        "merge-descriptors": "^2.0.0",
+-        "mime-types": "^3.0.0",
+-        "on-finished": "^2.4.1",
+-        "once": "^1.4.0",
+-        "parseurl": "^1.3.3",
+-        "proxy-addr": "^2.0.8",
+-        "qs": "^6.16.0",
+-        "range-parser": "^1.2.1",
+-        "router": "^2.2.0",
+-        "send": "^1.1.0",
+-        "serve-static": "^2.2.0",
+-        "statuses": "^2.0.1",
+-        "type-is": "^2.1.0",
+-        "vary": "^1.1.2"
+-      },
+-      "engines": {
+-        "node": ">= 18"
+-      },
+-      "funding": {
+-        "type": "opencollective",
+-        "url": "https://opencollective.com/express"
+-      }
+-    },
+-    "node_modules/fast-sha256": {
+-      "version": "1.3.0",
+-      "resolved": "https://registry.npmjs.org/fast-sha256/-/fast-sha256-1.3.0.tgz",
+-      "integrity": "sha512-n11RGP/lrWEFI/bWdygLxhI+pVeo1ZYIVwvvPkW7azl/rOy+F3HYRZ2K5zeE9mmkhQppyv9sQFx0JM9UabnpPQ==",
+-      "license": "Unlicense"
+-    },
+     "node_modules/fdir": {
+       "version": "6.5.0",
+       "resolved": "https://registry.npmjs.org/fdir/-/fdir-6.5.0.tgz",
+@@ -1048,45 +716,6 @@
+         }
+       }
+     },
+-    "node_modules/finalhandler": {
+-      "version": "2.1.1",
+-      "resolved": "https://registry.npmjs.org/finalhandler/-/finalhandler-2.1.1.tgz",
+-      "integrity": "sha512-S8KoZgRZN+a5rNwqTxlZZePjT/4cnm0ROV70LedRHZ0p8u9fRID0hJUZQpkKLzro8LfmC8sx23bY6tVNxv8pQA==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "debug": "^4.4.0",
+-        "encodeurl": "^2.0.0",
+-        "escape-html": "^1.0.3",
+-        "on-finished": "^2.4.1",
+-        "parseurl": "^1.3.3",
+-        "statuses": "^2.0.1"
+-      },
+-      "engines": {
+-        "node": ">= 18.0.0"
+-      },
+-      "funding": {
+-        "type": "opencollective",
+-        "url": "https://opencollective.com/express"
+-      }
+-    },
+-    "node_modules/forwarded": {
+-      "version": "0.2.0",
+-      "resolved": "https://registry.npmjs.org/forwarded/-/forwarded-0.2.0.tgz",
+-      "integrity": "sha512-buRG0fpBtRHSTCOASe6hD258tEubFoRLb4ZNA6NxMVHNw2gOcwHo9wyablzMzOA5z9xA9L1KNjk/Nt6MT9aYow==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">= 0.6"
+-      }
+-    },
+-    "node_modules/fresh": {
+-      "version": "2.0.0",
+-      "resolved": "https://registry.npmjs.org/fresh/-/fresh-2.0.0.tgz",
+-      "integrity": "sha512-Rx/WycZ60HOaqLKAi6cHRKKI7zxWbJ31MhntmtwMoaTeF7XFH9hhBp8vITaMidfljRQ6eYWCKkaTK+ykVJHP2A==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">= 0.8"
+-      }
+-    },
+     "node_modules/fsevents": {
+       "version": "2.3.3",
+       "resolved": "https://registry.npmjs.org/fsevents/-/fsevents-2.3.3.tgz",
+@@ -1102,145 +731,6 @@
+         "node": "^8.16.0 || ^10.6.0 || >=11.0.0"
+       }
+     },
+-    "node_modules/function-bind": {
+-      "version": "1.1.2",
+-      "resolved": "https://registry.npmjs.org/function-bind/-/function-bind-1.1.2.tgz",
+-      "integrity": "sha512-7XHNxH7qX9xG5mIwxkhumTox/MIRNcOgDrxWsMt2pAr23WHp6MrRlN7FBSFpCpr+oVO0F744iUgR82nJMfG2SA==",
+-      "license": "MIT",
+-      "funding": {
+-        "url": "https://github.com/sponsors/ljharb"
+-      }
+-    },
+-    "node_modules/get-intrinsic": {
+-      "version": "1.3.0",
+-      "resolved": "https://registry.npmjs.org/get-intrinsic/-/get-intrinsic-1.3.0.tgz",
+-      "integrity": "sha512-9fSjSaos/fRIVIp+xSJlE6lfwhES7LNtKaCBIamHsjr2na1BiABJPo0mOjjz8GJDURarmCPGqaiVg5mfjb98CQ==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "call-bind-apply-helpers": "^1.0.2",
+-        "es-define-property": "^1.0.1",
+-        "es-errors": "^1.3.0",
+-        "es-object-atoms": "^1.1.1",
+-        "function-bind": "^1.1.2",
+-        "get-proto": "^1.0.1",
+-        "gopd": "^1.2.0",
+-        "has-symbols": "^1.1.0",
+-        "hasown": "^2.0.2",
+-        "math-intrinsics": "^1.1.0"
+-      },
+-      "engines": {
+-        "node": ">= 0.4"
+-      },
+-      "funding": {
+-        "url": "https://github.com/sponsors/ljharb"
+-      }
+-    },
+-    "node_modules/get-proto": {
+-      "version": "1.0.1",
+-      "resolved": "https://registry.npmjs.org/get-proto/-/get-proto-1.0.1.tgz",
+-      "integrity": "sha512-sTSfBjoXBp89JvIKIefqw7U2CCebsc74kiY6awiGogKtoSGbgjYE/G/+l9sF3MWFPNc9IcoOC4ODfKHfxFmp0g==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "dunder-proto": "^1.0.1",
+-        "es-object-atoms": "^1.0.0"
+-      },
+-      "engines": {
+-        "node": ">= 0.4"
+-      }
+-    },
+-    "node_modules/gopd": {
+-      "version": "1.2.0",
+-      "resolved": "https://registry.npmjs.org/gopd/-/gopd-1.2.0.tgz",
+-      "integrity": "sha512-ZUKRh6/kUFoAiTAtTYPZJ3hw9wNxx+BIBOijnlG9PnrJsCcSjs1wyyD6vJpaYtgnzDrKYRSqf3OO6Rfa93xsRg==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">= 0.4"
+-      },
+-      "funding": {
+-        "url": "https://github.com/sponsors/ljharb"
+-      }
+-    },
+-    "node_modules/has-symbols": {
+-      "version": "1.1.0",
+-      "resolved": "https://registry.npmjs.org/has-symbols/-/has-symbols-1.1.0.tgz",
+-      "integrity": "sha512-1cDNdwJ2Jaohmb3sg4OmKaMBwuC48sYni5HUw2DvsC8LjGTLK9h+eb1X6RyuOHe4hT0ULCW68iomhjUoKUqlPQ==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">= 0.4"
+-      },
+-      "funding": {
+-        "url": "https://github.com/sponsors/ljharb"
+-      }
+-    },
+-    "node_modules/hasown": {
+-      "version": "2.0.4",
+-      "resolved": "https://registry.npmjs.org/hasown/-/hasown-2.0.4.tgz",
+-      "integrity": "sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "function-bind": "^1.1.2"
+-      },
+-      "engines": {
+-        "node": ">= 0.4"
+-      }
+-    },
+-    "node_modules/http-errors": {
+-      "version": "2.0.1",
+-      "resolved": "https://registry.npmjs.org/http-errors/-/http-errors-2.0.1.tgz",
+-      "integrity": "sha512-4FbRdAX+bSdmo4AUFuS0WNiPz8NgFt+r8ThgNWmlrjQjt1Q7ZR9+zTlce2859x4KSXrwIsaeTqDoKQmtP8pLmQ==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "depd": "~2.0.0",
+-        "inherits": "~2.0.4",
+-        "setprototypeof": "~1.2.0",
+-        "statuses": "~2.0.2",
+-        "toidentifier": "~1.0.1"
+-      },
+-      "engines": {
+-        "node": ">= 0.8"
+-      },
+-      "funding": {
+-        "type": "opencollective",
+-        "url": "https://opencollective.com/express"
+-      }
+-    },
+-    "node_modules/iconv-lite": {
+-      "version": "0.7.3",
+-      "resolved": "https://registry.npmjs.org/iconv-lite/-/iconv-lite-0.7.3.tgz",
+-      "integrity": "sha512-IKXpvIzjnC9XTAUbVBcMfGS0EPaIXtW6v+zr+RRp+hqULEpo0owZax6wyRwPOJbWbzjYspQwusTsfVr0ifh4uQ==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "safer-buffer": ">= 2.1.2 < 3.0.0"
+-      },
+-      "engines": {
+-        "node": ">=0.10.0"
+-      },
+-      "funding": {
+-        "type": "opencollective",
+-        "url": "https://opencollective.com/express"
+-      }
+-    },
+-    "node_modules/inherits": {
+-      "version": "2.0.4",
+-      "resolved": "https://registry.npmjs.org/inherits/-/inherits-2.0.4.tgz",
+-      "integrity": "sha512-k/vGaX4/Yla3WzyMCvTQOXYeIHvqOKtnqBduzTHpzpQZzAskKMhZ2K+EnBiSM9zGSoIFeMpXKxa4dYeZIQqewQ==",
+-      "license": "ISC"
+-    },
+-    "node_modules/ipaddr.js": {
+-      "version": "1.9.1",
+-      "resolved": "https://registry.npmjs.org/ipaddr.js/-/ipaddr.js-1.9.1.tgz",
+-      "integrity": "sha512-0KI/607xoxSToH7GjN1FfSbLoU0+btTicjsQSWQlh/hZykN8KpmMf7uYwPW3R+akZ6R/w18ZlXSHBYXiYUPO3g==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">= 0.10"
+-      }
+-    },
+-    "node_modules/is-promise": {
+-      "version": "4.0.0",
+-      "resolved": "https://registry.npmjs.org/is-promise/-/is-promise-4.0.0.tgz",
+-      "integrity": "sha512-hvpoI6korhJMnej285dSg6nu1+e6uxs7zG3BYAm5byqDsgJNWwxzM6z6iZiAgQR4TJ30JmBTOwqZUw3WlyH3AQ==",
+-      "license": "MIT"
+-    },
+     "node_modules/lightningcss": {
+       "version": "1.33.0",
+       "resolved": "https://registry.npmjs.org/lightningcss/-/lightningcss-1.33.0.tgz",
+@@ -1384,9 +874,6 @@
+         "arm64"
+       ],
+       "dev": true,
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -1408,9 +895,6 @@
+         "arm64"
+       ],
+       "dev": true,
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -1432,9 +916,6 @@
+         "x64"
+       ],
+       "dev": true,
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -1456,9 +937,6 @@
+         "x64"
+       ],
+       "dev": true,
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -1514,71 +992,6 @@
+         "url": "https://opencollective.com/parcel"
+       }
+     },
+-    "node_modules/math-intrinsics": {
+-      "version": "1.1.0",
+-      "resolved": "https://registry.npmjs.org/math-intrinsics/-/math-intrinsics-1.1.0.tgz",
+-      "integrity": "sha512-/IXtbwEk5HTPyEwyKX6hGkYXxM9nbj64B+ilVJnC/R6B0pH5G4V3b0pVbL7DBj4tkhBAppbQUlf6F6Xl9LHu1g==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">= 0.4"
+-      }
+-    },
+-    "node_modules/media-typer": {
+-      "version": "1.1.1",
+-      "resolved": "https://registry.npmjs.org/media-typer/-/media-typer-1.1.1.tgz",
+-      "integrity": "sha512-yz3xRaG20c6/BOzvYoDaGtPmGscs7YivItZEEqe6GbwNfHuxu9YNmvnEkMzKldAGY4/80pRcQRZSEnhquk9XuQ==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">= 0.8"
+-      },
+-      "funding": {
+-        "type": "opencollective",
+-        "url": "https://opencollective.com/express"
+-      }
+-    },
+-    "node_modules/merge-descriptors": {
+-      "version": "2.0.0",
+-      "resolved": "https://registry.npmjs.org/merge-descriptors/-/merge-descriptors-2.0.0.tgz",
+-      "integrity": "sha512-Snk314V5ayFLhp3fkUREub6WtjBfPdCPY1Ln8/8munuLuiYhsABgBVWsozAG+MWMbVEvcdcpbi9R7ww22l9Q3g==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">=18"
+-      },
+-      "funding": {
+-        "url": "https://github.com/sponsors/sindresorhus"
+-      }
+-    },
+-    "node_modules/mime-db": {
+-      "version": "1.54.0",
+-      "resolved": "https://registry.npmjs.org/mime-db/-/mime-db-1.54.0.tgz",
+-      "integrity": "sha512-aU5EJuIN2WDemCcAp2vFBfp/m4EAhWJnUNSSw0ixs7/kXbd6Pg64EmwJkNdFhB8aWt1sH2CTXrLxo/iAGV3oPQ==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">= 0.6"
+-      }
+-    },
+-    "node_modules/mime-types": {
+-      "version": "3.0.2",
+-      "resolved": "https://registry.npmjs.org/mime-types/-/mime-types-3.0.2.tgz",
+-      "integrity": "sha512-Lbgzdk0h4juoQ9fCKXW4by0UJqj+nOOrI9MJ1sSj4nI8aI2eo1qmvQEie4VD1glsS250n15LsWsYtCugiStS5A==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "mime-db": "^1.54.0"
+-      },
+-      "engines": {
+-        "node": ">=18"
+-      },
+-      "funding": {
+-        "type": "opencollective",
+-        "url": "https://opencollective.com/express"
+-      }
+-    },
+-    "node_modules/ms": {
+-      "version": "2.1.3",
+-      "resolved": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
+-      "integrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
+-      "license": "MIT"
+-    },
+     "node_modules/nanoid": {
+       "version": "3.3.20",
+       "resolved": "https://registry.npmjs.org/nanoid/-/nanoid-3.3.20.tgz",
+@@ -1616,59 +1029,6 @@
+         "node": ">=20"
+       }
+     },
+-    "node_modules/negotiator": {
+-      "version": "1.1.0",
+-      "resolved": "https://registry.npmjs.org/negotiator/-/negotiator-1.1.0.tgz",
+-      "integrity": "sha512-NMPBRMJgiQHjbd8phG3Vebdx4kZ1H121rbl5IkMqeOsahptB9BKo/d7oJ3zTXqTgagn2bWlNSXkh0QUGM31RYg==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "content-type": "^2.1.0"
+-      },
+-      "engines": {
+-        "node": ">=18"
+-      },
+-      "funding": {
+-        "type": "opencollective",
+-        "url": "https://opencollective.com/express"
+-      }
+-    },
+-    "node_modules/object-inspect": {
+-      "version": "1.14.0",
+-      "resolved": "https://registry.npmjs.org/object-inspect/-/object-inspect-1.14.0.tgz",
+-      "integrity": "sha512-IVgHNlp/jwQX271+Xzoq9LZNTWXxZK+cEOrGBOBxXNbn7fapnZ+Ts6TVMgNOuAezwG2wdtnMX97tTPK6VEnuOQ==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">= 0.4"
+-      },
+-      "funding": {
+-        "url": "https://github.com/sponsors/ljharb"
+-      }
+-    },
+-    "node_modules/on-finished": {
+-      "version": "2.4.2",
+-      "resolved": "https://registry.npmjs.org/on-finished/-/on-finished-2.4.2.tgz",
+-      "integrity": "sha512-ATWUv387i+nLD49EiDoOft5scf32Vsdz3ktrQJG9bi7jRFmaXTssvyvj1EmeKVVgvesbqUtvQQvaS2TpTukAZQ==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "ee-first": "1.1.1"
+-      },
+-      "engines": {
+-        "node": ">= 0.8"
+-      },
+-      "funding": {
+-        "type": "opencollective",
+-        "url": "https://opencollective.com/express"
+-      }
+-    },
+-    "node_modules/once": {
+-      "version": "1.4.0",
+-      "resolved": "https://registry.npmjs.org/once/-/once-1.4.0.tgz",
+-      "integrity": "sha512-lNaJgI+2Q5URQBkccEKHTQOPaXdUxnZZElQTZY0MFUAuaEqe1E+Nyvgdz/aIyNi6Z9MzO5dv1H8n58/GELp3+w==",
+-      "license": "ISC",
+-      "dependencies": {
+-        "wrappy": "1"
+-      }
+-    },
+     "node_modules/oxlint": {
+       "version": "1.95.0",
+       "resolved": "https://registry.npmjs.org/oxlint/-/oxlint-1.95.0.tgz",
+@@ -1718,25 +1078,6 @@
+         }
+       }
+     },
+-    "node_modules/parseurl": {
+-      "version": "1.3.3",
+-      "resolved": "https://registry.npmjs.org/parseurl/-/parseurl-1.3.3.tgz",
+-      "integrity": "sha512-CiyeOxFT/JZyN5m0z9PfXw4SCBJ6Sygz1Dpl0wqjlhDEGGBP1GnsUVEL0p63hoG1fcj3fHynXi9NYO4nWOL+qQ==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">= 0.8"
+-      }
+-    },
+-    "node_modules/path-to-regexp": {
+-      "version": "8.4.2",
+-      "resolved": "https://registry.npmjs.org/path-to-regexp/-/path-to-regexp-8.4.2.tgz",
+-      "integrity": "sha512-qRcuIdP69NPm4qbACK+aDogI5CBDMi1jKe0ry5rSQJz8JVLsC7jV8XpiJjGRLLol3N+R5ihGYcrPLTno6pAdBA==",
+-      "license": "MIT",
+-      "funding": {
+-        "type": "opencollective",
+-        "url": "https://opencollective.com/express"
+-      }
+-    },
+     "node_modules/picocolors": {
+       "version": "1.1.1",
+       "resolved": "https://registry.npmjs.org/picocolors/-/picocolors-1.1.1.tgz",
+@@ -1757,12 +1098,6 @@
+         "url": "https://github.com/sponsors/jonschlinkert"
+       }
+     },
+-    "node_modules/postal-mime": {
+-      "version": "2.7.6",
+-      "resolved": "https://registry.npmjs.org/postal-mime/-/postal-mime-2.7.6.tgz",
+-      "integrity": "sha512-UUlyE2KlxmvwMGq060onF/VWU3zD6dVW31FwokQ5v26jWd35fbs2MoTFzh+jXnPwAyV2MULMKXcBInGOl5TO6Q==",
+-      "license": "MIT-0"
+-    },
+     "node_modules/postcss": {
+       "version": "8.5.34",
+       "resolved": "https://registry.npmjs.org/postcss/-/postcss-8.5.34.tgz",
+@@ -1792,67 +1127,6 @@
+         "node": "^10 || ^12 || >=14"
+       }
+     },
+-    "node_modules/proxy-addr": {
+-      "version": "2.0.8",
+-      "resolved": "https://registry.npmjs.org/proxy-addr/-/proxy-addr-2.0.8.tgz",
+-      "integrity": "sha512-5nnx0yGyVUcY6t9RnWcARWtwT9F1D8O9rt08htPvnd49W1IgZtmLkhu9WfMzQj1cFxjHIO6connUNVW5k7AVyQ==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "forwarded": "0.2.0",
+-        "ipaddr.js": "1.9.1"
+-      },
+-      "engines": {
+-        "node": ">= 0.10"
+-      },
+-      "funding": {
+-        "type": "opencollective",
+-        "url": "https://opencollective.com/express"
+-      }
+-    },
+-    "node_modules/qs": {
+-      "version": "6.17.1",
+-      "resolved": "https://registry.npmjs.org/qs/-/qs-6.17.1.tgz",
+-      "integrity": "sha512-jd3COkaKVgGUW+ZHyEHCG9bH7RoaaiWuMgzsIBjUMVjLAaWGWpoUAVwljVvBHxRu/2qEHnadLGZrkutYUBPQJA==",
+-      "license": "BSD-3-Clause",
+-      "dependencies": {
+-        "es-define-property": "^1.0.1",
+-        "side-channel": "^1.1.1"
+-      },
+-      "engines": {
+-        "node": ">=0.6"
+-      },
+-      "funding": {
+-        "url": "https://github.com/sponsors/ljharb"
+-      }
+-    },
+-    "node_modules/range-parser": {
+-      "version": "1.3.0",
+-      "resolved": "https://registry.npmjs.org/range-parser/-/range-parser-1.3.0.tgz",
+-      "integrity": "sha512-hek2mFQpPuI4E1BBKrSto+BU3e3x4xuarsbiwr3+lf7p44juvFMV0XFWQAP3xUyqXA4RrXLIoaSUGbSt056ZMw==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">= 0.6"
+-      },
+-      "funding": {
+-        "type": "opencollective",
+-        "url": "https://opencollective.com/express"
+-      }
+-    },
+-    "node_modules/raw-body": {
+-      "version": "3.0.2",
+-      "resolved": "https://registry.npmjs.org/raw-body/-/raw-body-3.0.2.tgz",
+-      "integrity": "sha512-K5zQjDllxWkf7Z5xJdV0/B0WTNqx6vxG70zJE4N0kBs4LovmEYWJzQGxC9bS9RAKu3bgM40lrd5zoLJ12MQ5BA==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "bytes": "~3.1.2",
+-        "http-errors": "~2.0.1",
+-        "iconv-lite": "~0.7.0",
+-        "unpipe": "~1.0.0"
+-      },
+-      "engines": {
+-        "node": ">= 0.10"
+-      }
+-    },
+     "node_modules/react": {
+       "version": "19.3.1",
+       "resolved": "https://registry.npmjs.org/react/-/react-19.3.1.tgz",
+@@ -1874,27 +1148,6 @@
+         "react": "^19.3.1"
+       }
+     },
+-    "node_modules/resend": {
+-      "version": "6.41.0",
+-      "resolved": "https://registry.npmjs.org/resend/-/resend-6.41.0.tgz",
+-      "integrity": "sha512-9IjKh49JeICVsb3gd2YstwtBsfLHmWgmNh0uIRPJdT+qyGwyfbF/TiR8ce1w4ucPwh3iEeAUD29zjGr5tdJ0TQ==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "postal-mime": "2.7.6",
+-        "standardwebhooks": "1.1.1"
+-      },
+-      "engines": {
+-        "node": ">=20"
+-      },
+-      "peerDependencies": {
+-        "@react-email/render": "*"
+-      },
+-      "peerDependenciesMeta": {
+-        "@react-email/render": {
+-          "optional": true
+-        }
+-      }
+-    },
+     "node_modules/rolldown": {
+       "version": "1.3.4",
+       "resolved": "https://registry.npmjs.org/rolldown/-/rolldown-1.3.4.tgz",
+@@ -1930,161 +1183,12 @@
+         "@rolldown/binding-win32-x64-msvc": "1.3.4"
+       }
+     },
+-    "node_modules/router": {
+-      "version": "2.3.0",
+-      "resolved": "https://registry.npmjs.org/router/-/router-2.3.0.tgz",
+-      "integrity": "sha512-bpowRfGjEPe8t9R6fJIzhwmyCGAXwKvxBUsgJm+bJukwdcWmUXbMo7p22w7aYmQBPQTUMNqMV39YX0kMou3z8w==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "debug": "^4.4.0",
+-        "depd": "^2.0.0",
+-        "is-promise": "^4.0.0",
+-        "parseurl": "^1.3.3",
+-        "path-to-regexp": "^8.0.0"
+-      },
+-      "engines": {
+-        "node": ">= 18"
+-      },
+-      "funding": {
+-        "type": "opencollective",
+-        "url": "https://opencollective.com/express"
+-      }
+-    },
+-    "node_modules/safer-buffer": {
+-      "version": "2.1.2",
+-      "resolved": "https://registry.npmjs.org/safer-buffer/-/safer-buffer-2.1.2.tgz",
+-      "integrity": "sha512-YZo3K82SD7Riyi0E1EQPojLz7kpepnSQI9IyPbHHg1XXXevb5dJI7tpyN2ADxGcQbHG7vcyRHk0cbwqcQriUtg==",
+-      "license": "MIT"
+-    },
+     "node_modules/scheduler": {
+       "version": "0.28.0",
+       "resolved": "https://registry.npmjs.org/scheduler/-/scheduler-0.28.0.tgz",
+       "integrity": "sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw==",
+       "license": "MIT"
+     },
+-    "node_modules/send": {
+-      "version": "1.2.1",
+-      "resolved": "https://registry.npmjs.org/send/-/send-1.2.1.tgz",
+-      "integrity": "sha512-1gnZf7DFcoIcajTjTwjwuDjzuz4PPcY2StKPlsGAQ1+YH20IRVrBaXSWmdjowTJ6u8Rc01PoYOGHXfP1mYcZNQ==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "debug": "^4.4.3",
+-        "encodeurl": "^2.0.0",
+-        "escape-html": "^1.0.3",
+-        "etag": "^1.8.1",
+-        "fresh": "^2.0.0",
+-        "http-errors": "^2.0.1",
+-        "mime-types": "^3.0.2",
+-        "ms": "^2.1.3",
+-        "on-finished": "^2.4.1",
+-        "range-parser": "^1.2.1",
+-        "statuses": "^2.0.2"
+-      },
+-      "engines": {
+-        "node": ">= 18"
+-      },
+-      "funding": {
+-        "type": "opencollective",
+-        "url": "https://opencollective.com/express"
+-      }
+-    },
+-    "node_modules/serve-static": {
+-      "version": "2.2.1",
+-      "resolved": "https://registry.npmjs.org/serve-static/-/serve-static-2.2.1.tgz",
+-      "integrity": "sha512-xRXBn0pPqQTVQiC8wyQrKs2MOlX24zQ0POGaj0kultvoOCstBQM5yvOhAVSUwOMjQtTvsPWoNCHfPGwaaQJhTw==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "encodeurl": "^2.0.0",
+-        "escape-html": "^1.0.3",
+-        "parseurl": "^1.3.3",
+-        "send": "^1.2.0"
+-      },
+-      "engines": {
+-        "node": ">= 18"
+-      },
+-      "funding": {
+-        "type": "opencollective",
+-        "url": "https://opencollective.com/express"
+-      }
+-    },
+-    "node_modules/setprototypeof": {
+-      "version": "1.2.0",
+-      "resolved": "https://registry.npmjs.org/setprototypeof/-/setprototypeof-1.2.0.tgz",
+-      "integrity": "sha512-E5LDX7Wrp85Kil5bhZv46j8jOeboKq5JMmYM3gVGdGH8xFpPWXUMsNrlODCrkoxMEeNi/XZIwuRvY4XNwYMJpw==",
+-      "license": "ISC"
+-    },
+-    "node_modules/side-channel": {
+-      "version": "1.1.1",
+-      "resolved": "https://registry.npmjs.org/side-channel/-/side-channel-1.1.1.tgz",
+-      "integrity": "sha512-6x6dK6zJdpTzF4sQeNYxwtvBzf6Eg4GtlesS94HOvTudUeyK2WXAaIfmDgsyslYrRBeFIlsi54AYsFGUuhmvrQ==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "es-errors": "^1.3.0",
+-        "object-inspect": "^1.13.4",
+-        "side-channel-list": "^1.0.1",
+-        "side-channel-map": "^1.0.1",
+-        "side-channel-weakmap": "^1.0.2"
+-      },
+-      "engines": {
+-        "node": ">= 0.4"
+-      },
+-      "funding": {
+-        "url": "https://github.com/sponsors/ljharb"
+-      }
+-    },
+-    "node_modules/side-channel-list": {
+-      "version": "1.0.1",
+-      "resolved": "https://registry.npmjs.org/side-channel-list/-/side-channel-list-1.0.1.tgz",
+-      "integrity": "sha512-mjn/0bi/oUURjc5Xl7IaWi/OJJJumuoJFQJfDDyO46+hBWsfaVM65TBHq2eoZBhzl9EchxOijpkbRC8SVBQU0w==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "es-errors": "^1.3.0",
+-        "object-inspect": "^1.13.4"
+-      },
+-      "engines": {
+-        "node": ">= 0.4"
+-      },
+-      "funding": {
+-        "url": "https://github.com/sponsors/ljharb"
+-      }
+-    },
+-    "node_modules/side-channel-map": {
+-      "version": "1.0.1",
+-      "resolved": "https://registry.npmjs.org/side-channel-map/-/side-channel-map-1.0.1.tgz",
+-      "integrity": "sha512-VCjCNfgMsby3tTdo02nbjtM/ewra6jPHmpThenkTYh8pG9ucZ/1P8So4u4FGBek/BjpOVsDCMoLA/iuBKIFXRA==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "call-bound": "^1.0.2",
+-        "es-errors": "^1.3.0",
+-        "get-intrinsic": "^1.2.5",
+-        "object-inspect": "^1.13.3"
+-      },
+-      "engines": {
+-        "node": ">= 0.4"
+-      },
+-      "funding": {
+-        "url": "https://github.com/sponsors/ljharb"
+-      }
+-    },
+-    "node_modules/side-channel-weakmap": {
+-      "version": "1.0.2",
+-      "resolved": "https://registry.npmjs.org/side-channel-weakmap/-/side-channel-weakmap-1.0.2.tgz",
+-      "integrity": "sha512-WPS/HvHQTYnHisLo9McqBHOJk2FkHO/tlpvldyrnem4aeQp4hai3gythswg6p01oSoTl58rcpiFAjF2br2Ak2A==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "call-bound": "^1.0.2",
+-        "es-errors": "^1.3.0",
+-        "get-intrinsic": "^1.2.5",
+-        "object-inspect": "^1.13.3",
+-        "side-channel-map": "^1.0.1"
+-      },
+-      "engines": {
+-        "node": ">= 0.4"
+-      },
+-      "funding": {
+-        "url": "https://github.com/sponsors/ljharb"
+-      }
+-    },
+     "node_modules/source-map-js": {
+       "version": "1.2.4",
+       "resolved": "https://registry.npmjs.org/source-map-js/-/source-map-js-1.2.4.tgz",
+@@ -2095,25 +1199,6 @@
+         "node": ">=6.0.0"
+       }
+     },
+-    "node_modules/standardwebhooks": {
+-      "version": "1.1.1",
+-      "resolved": "https://registry.npmjs.org/standardwebhooks/-/standardwebhooks-1.1.1.tgz",
+-      "integrity": "sha512-bCbX9ZEyFkWPsRz7Bl3NuQUJohmwGSev/yhr7vhaGPlc4AfIrspIRa6cPTBuI1ItmrTDJ4d/S2hCsfe4+vQGnQ==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "@stablelib/base64": "^1.0.0",
+-        "fast-sha256": "^1.3.0"
+-      }
+-    },
+-    "node_modules/statuses": {
+-      "version": "2.0.2",
+-      "resolved": "https://registry.npmjs.org/statuses/-/statuses-2.0.2.tgz",
+-      "integrity": "sha512-DvEy55V3DB7uknRo+4iOGT5fP1slR8wQohVdknigZPMpMstaKJQWhwiYBACJE3Ul2pTnATihhBYnRhZQHGBiRw==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">= 0.8"
+-      }
+-    },
+     "node_modules/tinyglobby": {
+       "version": "0.2.17",
+       "resolved": "https://registry.npmjs.org/tinyglobby/-/tinyglobby-0.2.17.tgz",
+@@ -2131,51 +1216,6 @@
+         "url": "https://github.com/sponsors/SuperchupuDev"
+       }
+     },
+-    "node_modules/toidentifier": {
+-      "version": "1.0.1",
+-      "resolved": "https://registry.npmjs.org/toidentifier/-/toidentifier-1.0.1.tgz",
+-      "integrity": "sha512-o5sSPKEkg/DIQNmH43V0/uerLrpzVedkUh8tGNvaeXpfpuwjKenlSox/2O/BTlZUtEe+JG7s5YhEz608PlAHRA==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">=0.6"
+-      }
+-    },
+-    "node_modules/type-is": {
+-      "version": "2.1.0",
+-      "resolved": "https://registry.npmjs.org/type-is/-/type-is-2.1.0.tgz",
+-      "integrity": "sha512-faYHw0anBbc/kWF3zFTEnxSFOAGUX9GFbOBthvDdLsIlEoWOFOtS0zgCiQYwIskL9iGXZL3kAXD8OoZ4GmMATA==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "content-type": "^2.0.0",
+-        "media-typer": "^1.1.0",
+-        "mime-types": "^3.0.0"
+-      },
+-      "engines": {
+-        "node": ">= 18"
+-      },
+-      "funding": {
+-        "type": "opencollective",
+-        "url": "https://opencollective.com/express"
+-      }
+-    },
+-    "node_modules/unpipe": {
+-      "version": "1.0.0",
+-      "resolved": "https://registry.npmjs.org/unpipe/-/unpipe-1.0.0.tgz",
+-      "integrity": "sha512-pjy2bYhSsufwWlKwPc+l3cN7+wuJlK6uz0YdJEOlQDbl6jo/YlPi4mb8agUkVC8BF7V8NuzeyPNqRksA3hztKQ==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">= 0.8"
+-      }
+-    },
+-    "node_modules/vary": {
+-      "version": "1.1.2",
+-      "resolved": "https://registry.npmjs.org/vary/-/vary-1.1.2.tgz",
+-      "integrity": "sha512-BNGbWLfd0eUPabhkXUVm0j8uuvREyTh5ovRa/dyow/BqAbZJyC+5fU+IzQOzmAKzYqYRAISoRhdQr3eIZ/PXqg==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">= 0.8"
+-      }
+-    },
+     "node_modules/vite": {
+       "version": "8.4.0",
+       "resolved": "https://registry.npmjs.org/vite/-/vite-8.4.0.tgz",
+@@ -2254,12 +1294,6 @@
+           "optional": true
+         }
+       }
+-    },
+-    "node_modules/wrappy": {
+-      "version": "1.0.2",
+-      "resolved": "https://registry.npmjs.org/wrappy/-/wrappy-1.0.2.tgz",
+-      "integrity": "sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==",
+-      "license": "ISC"
+     }
+   }
+ }
+diff --git a/package.json b/package.json
+index ef226eb..02bee98 100644
+--- a/package.json
++++ b/package.json
+@@ -10,11 +10,8 @@
+     "preview": "vite preview"
+   },
+   "dependencies": {
+-    "bcryptjs": "^3.0.3",
+-    "express": "^5.3.0",
+     "react": "^19.3.1",
+-    "react-dom": "^19.3.1",
+-    "resend": "^6.40.1"
++    "react-dom": "^19.3.1"
+   },
+   "devDependencies": {
+     "@types/react": "^19.3.0",
+diff --git a/src/App.jsx b/src/App.jsx
+index 376c4ee..d822ffc 100644
+--- a/src/App.jsx
++++ b/src/App.jsx
+@@ -1,19 +1,22 @@
+ import { forgetLastAnswers } from "./components/clinicApi";
+-import { useEffect, useState } from "react";
++import { Suspense, lazy, useEffect, useState } from "react";
+ 
+ import LoginPage from "./components/LoginPage";
+-import CreateAccountPage from "./components/CreateAccountPage";
+-import ForgotPasswordPage from "./components/ForgotPasswordPage";
+ import ClinicHomePage from "./components/ClinicHomePage";
+-import BookingPage from "./components/BookingPage";
+-import PatientDashboard from "./components/PatientDashboard";
+-import ViewProfile from "./components/ViewProfile";
+-import AdminDashboard from "./components/AdminDashboard";
+-import SecretaryDashboard from "./components/SecretaryDashboard";
+-import NurseDashboard from "./components/NurseDashboard";
+-import DoctorDashboard from "./components/DoctorDashboard";
+ import { PageCurtain, usePageTransition } from "./components/PageTransition";
+ 
++// The home and login pages load first. Every other page is a separate file that the
++// browser downloads only when someone opens it, so the first visit (often on a phone) is lighter.
++const CreateAccountPage = lazy(() => import("./components/CreateAccountPage"));
++const ForgotPasswordPage = lazy(() => import("./components/ForgotPasswordPage"));
++const BookingPage = lazy(() => import("./components/BookingPage"));
++const PatientDashboard = lazy(() => import("./components/PatientDashboard"));
++const ViewProfile = lazy(() => import("./components/ViewProfile"));
++const AdminDashboard = lazy(() => import("./components/AdminDashboard"));
++const SecretaryDashboard = lazy(() => import("./components/SecretaryDashboard"));
++const NurseDashboard = lazy(() => import("./components/NurseDashboard"));
++const DoctorDashboard = lazy(() => import("./components/DoctorDashboard"));
++
+ // Each staff role has its own page and dashboard file.
+ const STAFF_PAGES = ["admin", "secretary", "nurse", "doctor"];
+ const staffPage = (role) => (STAFF_PAGES.includes(role) ? role : "admin");
+@@ -230,6 +233,27 @@ export default function App() {
+     }
+   };
+ 
++  // Changes only the profile picture, so a long or invalid field elsewhere cannot block it.
++  const savePatientPhoto = async (photoUrl) => {
++    if (!session?.accessToken) return { ok: false, message: "Please log in again." };
++    try {
++      const response = await fetch("/api/me/profile/photo", {
++        method: "PATCH",
++        headers: {
++          Authorization: `Bearer ${session.accessToken}`,
++          "Content-Type": "application/json",
++        },
++        body: JSON.stringify({ photoUrl }),
++      });
++      const data = await response.json().catch(() => null);
++      if (!response.ok) return { ok: false, message: data?.message || "Could not save the photo." };
++      setPatient((current) => ({ ...current, photoUrl: data.profile.photoUrl }));
++      return { ok: true };
++    } catch {
++      return { ok: false, message: "Could not reach the server. Please try again." };
++    }
++  };
++
+   const logout = async (destination = "login") => {
+     forgetLastAnswers();
+     if (session?.accessToken) {
+@@ -280,6 +304,7 @@ export default function App() {
+       return (
+         <BookingPage
+           serviceId={bookingService}
++          accessToken={patient ? session?.accessToken : undefined}
+           onBack={() => goTo(patient ? "patient" : "home")}
+         />
+       );
+@@ -315,6 +340,7 @@ export default function App() {
+           onBack={() => goTo("patient")}
+           onLogout={logout}
+           onSaveProfile={savePatientProfile}
++          onSavePhoto={savePatientPhoto}
+           accessToken={session?.accessToken}
+           onBook={startBooking}
+           onChangePassword={() => {
+@@ -359,7 +385,9 @@ export default function App() {
+   return (
+     <>
+       {authNotice && page !== "login" && <p role="alert">{authNotice}</p>}
+-      {renderPage()}
++      <Suspense fallback={<main aria-busy="true"><p role="status">Loading...</p></main>}>
++        {renderPage()}
++      </Suspense>
+       <PageCurtain curtain={curtain} />
+     </>
+   );
+diff --git a/src/components/BookingPage.jsx b/src/components/BookingPage.jsx
+index f0c5fb1..6edb0de 100644
+--- a/src/components/BookingPage.jsx
++++ b/src/components/BookingPage.jsx
+@@ -78,7 +78,7 @@ function downloadCalendarFile(booking) {
+   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+ }
+ 
+-export default function BookingPage({ serviceId = "consultation", onBack }) {
++export default function BookingPage({ serviceId = "consultation", onBack, accessToken }) {
+   const [service, setService] = useState(serviceId); // selected automatically
+   const [step, setStep] = useState(0);
+   const [month, setMonth] = useState(manilaToday().slice(0, 7));
+@@ -169,7 +169,11 @@ export default function BookingPage({ serviceId = "consultation", onBack }) {
+     try {
+       const result = await api("bookings", {
+         method: "POST",
+-        headers: { "Content-Type": "application/json" },
++        // A signed-in patient's token lets the clinic link the booking to their profile photo.
++        headers: {
++          "Content-Type": "application/json",
++          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
++        },
+         body: JSON.stringify({ service: info.id, date, time, ...form }),
+       });
+       setBooking(result);
+diff --git a/src/components/BookingsPanel.jsx b/src/components/BookingsPanel.jsx
+index 84b0fc6..0cb14a7 100644
+--- a/src/components/BookingsPanel.jsx
++++ b/src/components/BookingsPanel.jsx
+@@ -2,7 +2,7 @@ import { runAction } from "./ActionStatus";
+ import { useEffect, useState } from "react";
+ import { confirmAction } from "./ConfirmDialog";
+ import { SERVICE_OPTIONS, formatBookingDate, manilaToday, staffRequest } from "./bookingsApi";
+-import { AvatarStack, PatientAvatar } from "./Avatars";
++import { AvatarStack, PersonAvatar } from "./Avatars";
+ import { Empty, FormEnd, Icon, SearchBox, to12Hour } from "./StaffShared";
+ 
+ /* Online bookings for the Secretary dashboard.
+@@ -26,7 +26,7 @@ const byDateTime = (a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.
+ 
+ /* ---------- The Bookings tab ---------- */
+ 
+-export function BookingsPanel({ bookings, loading, error, onReload, checkedIn, onOpen, onCheckIn }) {
++export function BookingsPanel({ bookings, loading, error, onReload, checkedIn, onOpen, onCheckIn, token }) {
+   const today = manilaToday();
+   const [scope, setScope] = useState("Upcoming");
+   const [service, setService] = useState("all");
+@@ -90,7 +90,7 @@ export function BookingsPanel({ bookings, loading, error, onReload, checkedIn, o
+             return (
+               <li key={booking.reference} className="ad-row" style={{ "--i": i }}>
+                 <button type="button" className="ad-person" onClick={() => onOpen(booking)}>
+-                  <PatientAvatar patient={{ name: booking.name }} size={40} />
++                  <PersonAvatar token={token} idNumber={booking.idNumber} name={booking.name} size={40} />
+                   <span>
+                     <strong>{booking.name}</strong>
+                     <small>
+@@ -123,7 +123,7 @@ export function BookingsPanel({ bookings, loading, error, onReload, checkedIn, o
+ 
+ /* ---------- Small card for the dashboard home ---------- */
+ 
+-export function TodayBookingsCard({ bookings, loading, error, checkedIn, onOpen, onCheckIn, onViewAll, index = 2 }) {
++export function TodayBookingsCard({ bookings, loading, error, checkedIn, onOpen, onCheckIn, onViewAll, token, index = 2 }) {
+   const today = manilaToday();
+   const list = bookings.filter((b) => b.date === today).sort(byDateTime);
+   return (
+@@ -145,7 +145,7 @@ export function TodayBookingsCard({ bookings, loading, error, checkedIn, onOpen,
+           {list.slice(0, 5).map((booking, i) => (
+             <li key={booking.reference} style={{ "--i": i }}>
+               <button type="button" className="ad-person" onClick={() => onOpen(booking)}>
+-                <PatientAvatar patient={{ name: booking.name }} size={40} />
++                <PersonAvatar token={token} idNumber={booking.idNumber} name={booking.name} size={40} />
+                 <span><strong>{booking.name}</strong><small>{to12Hour(booking.time)} · {booking.serviceName}</small></span>
+               </button>
+               {booking.status === "checked_in" || checkedIn.has(booking.reference)
+@@ -279,7 +279,7 @@ export function BookingModal({ booking, token, checkedIn, onCheckIn, onChanged }
+     <>
+       <p className="ad-kicker">Online booking</p>
+       <div className="ad-person large">
+-        <PatientAvatar patient={{ name: booking.name }} size={52} />
++        <PersonAvatar token={token} idNumber={booking.idNumber} name={booking.name} size={52} />
+         <div><h2>{booking.name}</h2><small>{booking.reference}</small></div>
+       </div>
+       <dl className="ad-details">
+diff --git a/src/components/ClinicHomePage.jsx b/src/components/ClinicHomePage.jsx
+index 60962ed..0477561 100644
+--- a/src/components/ClinicHomePage.jsx
++++ b/src/components/ClinicHomePage.jsx
+@@ -6,9 +6,7 @@ import ClinicServices from "./ClinicServices";
+ import CampusFooter from "./CampusFooter";
+ 
+ const slideFiles = import.meta.glob("../assets/{first,second,third}.png", { eager: true, import: "default" });
+-const logoFiles = import.meta.glob("../assets/logo.png", { eager: true, import: "default" });
+ 
+-const LOGO = Object.values(logoFiles)[0];
+ const SLIDE_RATIO = "1 / 1"; // width / height of your pictures
+ const SLIDE_DELAY = 2750;
+ 
+@@ -18,100 +16,6 @@ const FOUND = ["first", "second", "third"]
+ // The carousel needs three slides, so pictures repeat if there are fewer.
+ const SLIDES = [0, 1, 2].map((i) => FOUND[i % FOUND.length]);
+ 
+-const HOURS = [
+-  { day: "Monday to Friday", times: ["8:00 AM to 5:00 PM (no noon break)", "6:00 PM to 9:00 PM"] },
+-  { day: "Saturday", times: ["8:00 AM to 12:00 noon", "1:00 PM to 5:00 PM"] },
+-];
+-
+-const PRIORITY = ["Pregnant women", "Persons with disability (PWD)", "Senior citizens"];
+-
+-const SERVICE_HOURS = "Monday to Friday, 8:00 AM to 5:00 PM (no noon break)";
+-
+-// step: [what you do, what the clinic does, time, person in charge, form]
+-const SERVICES = [
+-  {
+-    id: "consultation",
+-    name: "Consultation and Treatment",
+-    who: ["All students, personnel and visitors"],
+-    requirements: ["School Identification Card and Visitor's Pass"],
+-    duration: "20 minutes",
+-    steps: [
+-      ["Submit yourself for check-up, treatment or medical advice", "Accommodates the patient", "30 seconds", "Nurse"],
+-      ["", "Asks for your name and chief complaint or reason for visiting", "30 seconds", "Nurse"],
+-      ["Log your name and personal data", "Instructs you to log your name and personal data", "30 seconds", "Nurse", "Daily Treatment Record"],
+-      ["", "Prepares your treatment record and reviews your health history", "5 minutes", "Nurse", "Patient's Treatment Record"],
+-      ["", "Takes your vital signs", "3 minutes", "Nurse", "Patient's Treatment Record"],
+-      ["", "Assesses you and provides treatment, medications and health teaching", "9 minutes", "Physician / Nurse", "Patient's Treatment Record"],
+-      ["", "Gives follow-up instructions if necessary", "30 seconds", "Physician / Nurse", "Patient's Treatment Record"],
+-      ["Answer the patient satisfaction survey", "", "1 minute", "Nurse", "Patient's Satisfaction Survey"],
+-    ],
+-  },
+-  {
+-    id: "emergency",
+-    name: "Emergency Care",
+-    who: ["Students, school personnel and visitors who need emergency treatment"],
+-    requirements: ["None"],
+-    duration: "6 minutes for assessment and first aid",
+-    steps: [
+-      ["The patient is brought to the clinic", "Assesses level of consciousness; circulation, airway and breathing (CAB); injuries and bleeding", "2 minutes", "Physician / Nurse"],
+-      ["", "Gives first aid", "4 minutes", "Physician / Nurse"],
+-      ["", "Transports the patient to the most appropriate health facility, accompanying them if necessary", "", "Nurse", "Physician / Nurse's Referral Note"],
+-      ["", "Notifies the patient's parent or guardian", "", "Nurse"],
+-      ["", "Documents the incident", "", "Nurse", "Daily Treatment Record"],
+-      ["", "Follows up on the patient", "", "Nurse"],
+-    ],
+-  },
+-  {
+-    id: "referral",
+-    name: "Referral",
+-    who: ["Students, school personnel and official visitors who need further medical treatment or laboratory examinations"],
+-    requirements: ["None"],
+-    duration: "15 minutes",
+-    steps: [
+-      ["Visit the clinic for consultation if symptoms persist after treatment, for serious illness, or if you need laboratory work-up", "Evaluates whether you need further observation or immediate referral", "5 minutes", "Physician / Nurse"],
+-      ["", "Explains the details of the referral", "7 minutes", "Physician / Nurse"],
+-      ["", "Calls or notifies your parent or guardian", "2 minutes", "Nurse"],
+-      ["", "Gives you the referral note and asks you to return for follow-up", "1 minute", "Physician / Nurse", "Physician / Nurse's Referral Note"],
+-    ],
+-  },
+-  {
+-    id: "physical",
+-    name: "Physical Examination",
+-    note: "Offered during the enrollment period.",
+-    who: [
+-      "All incoming students (undergraduate, special programs and graduate school)",
+-      "Undergraduate returnees not enrolled for one semester or more",
+-      "Graduate school and special program returnees not enrolled for two years or more",
+-      "Transferees",
+-      "Cross-enrollees",
+-    ],
+-    duration: "15 minutes",
+-    steps: [
+-      ["Submit your medical requirements", "Screens the requirements", "2 minutes", "Nurse"],
+-      ["", "Gives you the physical examination report and asks you to fill in your personal information", "1 minute", "Nurse", "Physical Examination Report"],
+-      ["Fill in your personal information and give the form to the school nurse", "Interviews you about your health history and present conditions, assesses your health and takes vital signs", "10 minutes", "Nurse", "Physical Examination Report"],
+-      ["", "Informs you of the findings", "1 minute", "Physician / Nurse", "Physical Examination Report"],
+-      ["", "Directs you to the next step of enrollment", "1 minute", "Physician / Nurse", "Physical Examination Report"],
+-    ],
+-  },
+-];
+-
+-const EXAM_REQUIREMENTS = [
+-  {
+-    group: "Freshmen, shiftees, transferees and returnees",
+-    items: ["Chest X-ray (PA view) result", "Complete Blood Count", "Medical Certificate", "Drug Test"],
+-  },
+-  {
+-    group: "Food-related programs: BSHM, BSTrM, Food Tech, BTTE major in Foods and Services Technology",
+-    items: ["Chest X-ray (PA view) result", "Complete Blood Count", "Stool Examination Result", "Medical Certificate", "Drug Test"],
+-  },
+-  {
+-    group: "All BSMAR E students (freshmen and old students)",
+-    items: ["Chest X-ray (PA view) result", "Audiometry", "Eyesight: Ishihara, Lantern or other color perception test", "HBs Ag", "Psychological test", "Urinalysis", "Complete Blood Count", "Stool Examination Result", "Medical Certificate", "Drug Test"],
+-    note: "All results must be from DOH and MARINA accredited laboratories.",
+-  },
+-];
+-
+ const NAV = [["Home", "home"], ["Services", "services"], ["Hours", "hours"], ["Contact", "contact"]];
+ 
+ function Carousel() {
+@@ -122,9 +26,12 @@ function Carousel() {
+   const position = (i, current) => ((i - current + 1 + total) % total) - 1;
+ 
+   useEffect(() => {
+-    const timer = setTimeout(() => go(index + 1), SLIDE_DELAY);
++    const timer = setTimeout(
++      () => setSlide((s) => ({ index: (s.index + 1) % total, last: s.index })),
++      SLIDE_DELAY
++    );
+     return () => clearTimeout(timer);
+-  }, [index]);
++  }, [index, total]);
+ 
+   return (
+     <div className="carousel" style={{ aspectRatio: SLIDE_RATIO }} role="region"
+@@ -153,8 +60,6 @@ function Carousel() {
+ 
+ export default function LandingPage({ onBook, onLogin }) {
+   const [menuOpen, setMenuOpen] = useState(false);
+-  const [activeId, setActiveId] = useState(SERVICES[0].id);
+-  const service = SERVICES.find((s) => s.id === activeId);
+ 
+   return (
+     <div className="lp" id="home">
+diff --git a/src/components/SecretaryDashboard.jsx b/src/components/SecretaryDashboard.jsx
+index 6cf05f8..db236f1 100644
+--- a/src/components/SecretaryDashboard.jsx
++++ b/src/components/SecretaryDashboard.jsx
+@@ -283,7 +283,7 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken
+                 empty="Nobody is waiting. New walk-ins will appear here." />
+             </section>
+ 
+-            <TodayBookingsCard index={2} {...bookingData} checkedIn={checkedIn}
++            <TodayBookingsCard index={2} {...bookingData} token={accessToken} checkedIn={checkedIn}
+               onOpen={(booking) => open("booking", booking)} onCheckIn={(booking) => open("checkin", booking)} onViewAll={() => goTo("bookings")} />
+ 
+             <QuickActions actions={[
+@@ -316,7 +316,7 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken
+       )}
+ 
+       {view === "bookings" && (
+-        <BookingsPanel {...bookingData} onReload={bookingData.reload} checkedIn={checkedIn}
++        <BookingsPanel {...bookingData} token={accessToken} onReload={bookingData.reload} checkedIn={checkedIn}
+           onOpen={(booking) => open("booking", booking)} onCheckIn={(booking) => open("checkin", booking)} />
+       )}
+ 
+diff --git a/src/components/ViewProfile.jsx b/src/components/ViewProfile.jsx
+index e381d81..dc04fbf 100644
+--- a/src/components/ViewProfile.jsx
++++ b/src/components/ViewProfile.jsx
+@@ -228,7 +228,7 @@ function Field({ field, value, editing, error, onChange, extra }) {
+   );
+ }
+ 
+-export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, onChangePassword, onBook, accessToken }) {
++export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, onSavePhoto, onChangePassword, onBook, accessToken }) {
+   const results = useMyVisits(accessToken);
+   const [view, setView] = useState("profile"); // "profile" or "results"
+   const jumpTo = useRef(""); // section to scroll to after leaving My Results
+@@ -320,6 +320,18 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile,
+     return true;
+   };
+ 
++  // Saves only the picture. Falls back to saving the whole profile if no photo route is given.
++  const storePhoto = async (photoUrl) => {
++    if (!onSavePhoto) return store({ ...saved, photoUrl });
++    const result = await onSavePhoto(photoUrl);
++    if (result?.ok === false) {
++      notify(result.message || "Could not save the photo", true);
++      return false;
++    }
++    setSaved((previous) => ({ ...previous, photoUrl }));
++    return true;
++  };
++
+   const startEdit = (key) => {
+     setView("profile");
+     if (!editing) setDraft(saved);
+@@ -390,8 +402,8 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile,
+     }
+     if (file.size > 2 * 1024 * 1024) return notify("The picture must be 2 MB or smaller", true);
+     const reader = new FileReader();
+-    reader.onload = () => {
+-      store({ ...saved, photoUrl: reader.result });
++    reader.onload = async () => {
++      if (!(await storePhoto(reader.result))) return;
+       setDraft((previous) => ({ ...previous, photoUrl: reader.result }));
+       notify("Photo updated");
+     };
+@@ -406,7 +418,7 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile,
+       tone: "danger",
+     });
+     if (!yes) return;
+-    store({ ...saved, photoUrl: "" });
++    if (!(await storePhoto(""))) return;
+     setDraft((previous) => ({ ...previous, photoUrl: "" }));
+     notify("Photo removed");
+   };

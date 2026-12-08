@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Body, Depends, Path, Query
 
-from app.api.auth import require_staff
+from app.api.auth import optional_session, require_staff
 from app.models.bookings import BookingCreate, BookingUpdate
 from app.services.booking_service import (
     cancel_booking,
@@ -53,8 +53,14 @@ def bookings(
 
 
 @router.post("/bookings", status_code=201)
-def book_appointment(request: BookingCreate = Body(...)) -> dict:
-    return create_booking(request)
+def book_appointment(
+    request: BookingCreate = Body(...),
+    session=Depends(optional_session),
+) -> dict:
+    # Anyone can book. A signed-in patient's ID number is saved with the booking (taken from
+    # the session, never from the request) so staff can see that patient's profile photo.
+    id_number = session.user["idNumber"] if session and session.user["role"] == "user" else None
+    return create_booking(request, id_number)
 
 
 @router.get("/bookings/{reference}")

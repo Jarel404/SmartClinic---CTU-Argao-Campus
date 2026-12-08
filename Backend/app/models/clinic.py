@@ -1,6 +1,7 @@
+import re
 from typing import Literal, Optional, Union
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 PatientType = Literal["Student", "Teacher", "Worker", "Other"]
 Stage = Literal["Check-In", "With Nurse", "With Doctor", "Done"]
@@ -58,6 +59,22 @@ class ProfileUpdate(BaseModel):
     medications: Optional[str] = Field(default="", max_length=500)
     conditions: Optional[str] = Field(default="", max_length=500)
     photoUrl: Optional[str] = Field(default="", max_length=2_800_000)
+
+
+_PHOTO_PATTERN = re.compile(r"data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+")
+
+
+class PhotoUpdate(BaseModel):
+    """Change only the profile picture, so the other profile fields cannot block it."""
+
+    photoUrl: str = Field(default="", max_length=2_800_000)
+
+    @field_validator("photoUrl")
+    @classmethod
+    def _photo_or_empty(cls, value: str) -> str:
+        if value and not _PHOTO_PATTERN.fullmatch(value):
+            raise ValueError("The picture must be a PNG, JPG or WEBP image.")
+        return value
 
 
 class VitalsIn(BaseModel):

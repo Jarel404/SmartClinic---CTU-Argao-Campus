@@ -21,7 +21,7 @@ SERVICE_NAMES = {
 
 _COLUMNS = """
     booking_reference, service, appointment_date, appointment_time,
-    end_time, patient_name, phone, notes, created_at, status
+    end_time, patient_name, phone, notes, created_at, status, id_number
 """
 
 
@@ -38,6 +38,7 @@ def _booking_from_row(row: pyodbc.Row) -> dict:
         "notes": row[7] or "",
         "createdAt": row[8].isoformat(timespec="milliseconds") + "Z",
         "status": row[9],
+        "idNumber": row[10] or "",
     }
 
 
@@ -89,8 +90,8 @@ def create_booking(booking: dict) -> None:
                     """
                     INSERT INTO dbo.appointments
                       (booking_reference, service, appointment_date, appointment_time,
-                       end_time, patient_name, phone, notes)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                       end_time, patient_name, phone, notes, id_number)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     booking["reference"],
                     booking["service"],
@@ -100,6 +101,7 @@ def create_booking(booking: dict) -> None:
                     booking["name"],
                     booking["phone"],
                     booking["notes"],
+                    booking.get("idNumber") or None,
                 )
     except pyodbc.IntegrityError as error:
         raise _slot_taken() from error

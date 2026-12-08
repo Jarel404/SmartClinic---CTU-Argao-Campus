@@ -78,7 +78,7 @@ function downloadCalendarFile(booking) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
-export default function BookingPage({ serviceId = "consultation", onBack }) {
+export default function BookingPage({ serviceId = "consultation", onBack, accessToken }) {
   const [service, setService] = useState(serviceId); // selected automatically
   const [step, setStep] = useState(0);
   const [month, setMonth] = useState(manilaToday().slice(0, 7));
@@ -169,7 +169,11 @@ export default function BookingPage({ serviceId = "consultation", onBack }) {
     try {
       const result = await api("bookings", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        // A signed-in patient's token lets the clinic link the booking to their profile photo.
+        headers: {
+          "Content-Type": "application/json",
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
         body: JSON.stringify({ service: info.id, date, time, ...form }),
       });
       setBooking(result);

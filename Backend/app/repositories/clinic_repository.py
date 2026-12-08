@@ -534,6 +534,7 @@ def get_photo_by_id_number(id_number: str, visit_date: str) -> str:
               AND (
                 EXISTS (SELECT 1 FROM dbo.document_requests r WHERE r.patient_id = a.account_id)
                 OR EXISTS (SELECT 1 FROM dbo.medical_clearances c WHERE c.patient_id = a.account_id)
+                OR EXISTS (SELECT 1 FROM dbo.appointments b WHERE LOWER(b.id_number) = LOWER(a.id_number))
                 OR EXISTS (SELECT 1 FROM dbo.visits v WHERE v.patient_id = p.patient_id AND v.visit_date = ?)
               )
             """,

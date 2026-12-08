@@ -3,6 +3,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.core import config
 from app.api.admin import router as admin_router
 from app.api.auth import router as auth_router
 from app.api.bookings import router as bookings_router
@@ -17,13 +18,33 @@ from app.api.inventory import router as inventory_router
 
 app = FastAPI(title="SmartClinic API")
 
-# The React dev server (Vite) runs on a different port, so allow local origins.
+# The React dev server (Vite) runs on a different port, so local origins are always allowed.
+# For a deployed site, list its address in CORS_ORIGINS (see Backend/.env.example).
 app.add_middleware(
     CORSMiddleware,
+    allow_origins=config.CORS_ORIGINS,
     allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    """Standard browser protections on every response."""
+    response = await call_next(request)
+    headers = response.headers
+    headers.setdefault("X-Content-Type-Options", "nosniff")
+    headers.setdefault("X-Frame-Options", "DENY")
+    headers.setdefault("Referrer-Policy", "no-referrer")
+    headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    if request.url.path.startswith("/api"):
+        # Patient data and sessions must never be kept by a browser or proxy cache.
+        headers.setdefault("Cache-Control", "no-store")
+    if config.FORCE_HTTPS_HEADERS:
+        headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
 
 app.include_router(announcements_router, prefix="/api")
 app.include_router(auth_router, prefix="/api")

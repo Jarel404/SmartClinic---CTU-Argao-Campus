@@ -2,7 +2,7 @@ import { runAction } from "./ActionStatus";
 import { useEffect, useState } from "react";
 import { confirmAction } from "./ConfirmDialog";
 import { SERVICE_OPTIONS, formatBookingDate, manilaToday, staffRequest } from "./bookingsApi";
-import { AvatarStack, PatientAvatar } from "./Avatars";
+import { AvatarStack, PersonAvatar } from "./Avatars";
 import { Empty, FormEnd, Icon, SearchBox, to12Hour } from "./StaffShared";
 
 /* Online bookings for the Secretary dashboard.
@@ -26,7 +26,7 @@ const byDateTime = (a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.
 
 /* ---------- The Bookings tab ---------- */
 
-export function BookingsPanel({ bookings, loading, error, onReload, checkedIn, onOpen, onCheckIn }) {
+export function BookingsPanel({ bookings, loading, error, onReload, checkedIn, onOpen, onCheckIn, token }) {
   const today = manilaToday();
   const [scope, setScope] = useState("Upcoming");
   const [service, setService] = useState("all");
@@ -90,7 +90,7 @@ export function BookingsPanel({ bookings, loading, error, onReload, checkedIn, o
             return (
               <li key={booking.reference} className="ad-row" style={{ "--i": i }}>
                 <button type="button" className="ad-person" onClick={() => onOpen(booking)}>
-                  <PatientAvatar patient={{ name: booking.name }} size={40} />
+                  <PersonAvatar token={token} idNumber={booking.idNumber} name={booking.name} size={40} />
                   <span>
                     <strong>{booking.name}</strong>
                     <small>
@@ -123,7 +123,7 @@ export function BookingsPanel({ bookings, loading, error, onReload, checkedIn, o
 
 /* ---------- Small card for the dashboard home ---------- */
 
-export function TodayBookingsCard({ bookings, loading, error, checkedIn, onOpen, onCheckIn, onViewAll, index = 2 }) {
+export function TodayBookingsCard({ bookings, loading, error, checkedIn, onOpen, onCheckIn, onViewAll, token, index = 2 }) {
   const today = manilaToday();
   const list = bookings.filter((b) => b.date === today).sort(byDateTime);
   return (
@@ -145,7 +145,7 @@ export function TodayBookingsCard({ bookings, loading, error, checkedIn, onOpen,
           {list.slice(0, 5).map((booking, i) => (
             <li key={booking.reference} style={{ "--i": i }}>
               <button type="button" className="ad-person" onClick={() => onOpen(booking)}>
-                <PatientAvatar patient={{ name: booking.name }} size={40} />
+                <PersonAvatar token={token} idNumber={booking.idNumber} name={booking.name} size={40} />
                 <span><strong>{booking.name}</strong><small>{to12Hour(booking.time)} · {booking.serviceName}</small></span>
               </button>
               {booking.status === "checked_in" || checkedIn.has(booking.reference)
@@ -279,7 +279,7 @@ export function BookingModal({ booking, token, checkedIn, onCheckIn, onChanged }
     <>
       <p className="ad-kicker">Online booking</p>
       <div className="ad-person large">
-        <PatientAvatar patient={{ name: booking.name }} size={52} />
+        <PersonAvatar token={token} idNumber={booking.idNumber} name={booking.name} size={52} />
         <div><h2>{booking.name}</h2><small>{booking.reference}</small></div>
       </div>
       <dl className="ad-details">

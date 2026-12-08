@@ -17,3 +17,18 @@ SMTP_USER = os.getenv("SMTP_USER", "").strip()
 SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "").replace(" ", "")
 DEMO_EMAIL = os.getenv("DEMO_EMAIL", "").strip().lower()
 DEMO_OTP = os.getenv("DEMO_OTP", "").strip()
+
+# Websites allowed to call the API from a browser, comma separated, for example
+# CORS_ORIGINS=https://smartclinic.example.com. localhost is always allowed for development.
+CORS_ORIGINS = [
+    origin.strip().rstrip("/")
+    for origin in os.getenv("CORS_ORIGINS", "").split(",")
+    if origin.strip()
+]
+# Set TRUST_PROXY=1 only when a reverse proxy (nginx, a host's load balancer) sits in front of
+# the API and sets X-Forwarded-For. Otherwise every visitor could fake their address.
+TRUST_PROXY = os.getenv("TRUST_PROXY", "").strip().lower() in {"1", "true", "yes"}
+# Sets HSTS (HTTPS only) when the site is served over HTTPS.
+FORCE_HTTPS_HEADERS = os.getenv("FORCE_HTTPS_HEADERS", "").strip().lower() in {"1", "true", "yes"}
+# New accounts allowed per address per hour.
+REGISTER_LIMIT = int(os.getenv("REGISTER_LIMIT", "5"))

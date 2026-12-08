@@ -100,6 +100,28 @@ def update_profile(user: dict, profile: dict) -> dict:
     return profile
 
 
+_PROFILE_DEFAULTS = {
+    "patientType": "Other", "sex": "", "birthdate": "", "homeAddress": "", "course": "",
+    "yearLevel": "", "section": "", "department": "", "position": "", "emergencyName": "",
+    "emergencyRelationship": "", "emergencyPhone": "", "bloodType": "", "priorityCategory": "",
+    "allergies": "", "medications": "", "conditions": "", "photoUrl": "",
+}
+
+
+def update_photo(user: dict, photo_url: str) -> dict:
+    """Save only the profile picture. The other saved fields are written back unchanged."""
+    profile = {
+        **_PROFILE_DEFAULTS,
+        "fullName": user["fullName"], "email": user["email"], "phone": user["phone"],
+        **(repo.get_profile(user["idNumber"]) or {}),
+    }
+    profile["photoUrl"] = photo_url
+    repo.upsert_profile(user["idNumber"], profile)
+    profile["idNumber"] = user["idNumber"]
+    profile.setdefault("role", "user")
+    return profile
+
+
 def _log(user: dict, text: str) -> None:
     repo.add_activity(text, user["role"], user["idNumber"])
 

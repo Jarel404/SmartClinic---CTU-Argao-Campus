@@ -28,6 +28,9 @@ DEMO_ACCOUNTS = [
 
 @pytest.fixture(autouse=True)
 def fake_database(monkeypatch):
+    from app.core import rate_limit
+
+    rate_limit.reset()
     accounts: dict[str, dict] = {}
     bookings: list[dict] = []
 

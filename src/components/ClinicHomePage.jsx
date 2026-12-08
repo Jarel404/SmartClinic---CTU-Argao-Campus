@@ -6,9 +6,7 @@ import ClinicServices from "./ClinicServices";
 import CampusFooter from "./CampusFooter";
 
 const slideFiles = import.meta.glob("../assets/{first,second,third}.png", { eager: true, import: "default" });
-const logoFiles = import.meta.glob("../assets/logo.png", { eager: true, import: "default" });
 
-const LOGO = Object.values(logoFiles)[0];
 const SLIDE_RATIO = "1 / 1"; // width / height of your pictures
 const SLIDE_DELAY = 2750;
 
@@ -17,100 +15,6 @@ const FOUND = ["first", "second", "third"]
   .filter(Boolean);
 // The carousel needs three slides, so pictures repeat if there are fewer.
 const SLIDES = [0, 1, 2].map((i) => FOUND[i % FOUND.length]);
-
-const HOURS = [
-  { day: "Monday to Friday", times: ["8:00 AM to 5:00 PM (no noon break)", "6:00 PM to 9:00 PM"] },
-  { day: "Saturday", times: ["8:00 AM to 12:00 noon", "1:00 PM to 5:00 PM"] },
-];
-
-const PRIORITY = ["Pregnant women", "Persons with disability (PWD)", "Senior citizens"];
-
-const SERVICE_HOURS = "Monday to Friday, 8:00 AM to 5:00 PM (no noon break)";
-
-// step: [what you do, what the clinic does, time, person in charge, form]
-const SERVICES = [
-  {
-    id: "consultation",
-    name: "Consultation and Treatment",
-    who: ["All students, personnel and visitors"],
-    requirements: ["School Identification Card and Visitor's Pass"],
-    duration: "20 minutes",
-    steps: [
-      ["Submit yourself for check-up, treatment or medical advice", "Accommodates the patient", "30 seconds", "Nurse"],
-      ["", "Asks for your name and chief complaint or reason for visiting", "30 seconds", "Nurse"],
-      ["Log your name and personal data", "Instructs you to log your name and personal data", "30 seconds", "Nurse", "Daily Treatment Record"],
-      ["", "Prepares your treatment record and reviews your health history", "5 minutes", "Nurse", "Patient's Treatment Record"],
-      ["", "Takes your vital signs", "3 minutes", "Nurse", "Patient's Treatment Record"],
-      ["", "Assesses you and provides treatment, medications and health teaching", "9 minutes", "Physician / Nurse", "Patient's Treatment Record"],
-      ["", "Gives follow-up instructions if necessary", "30 seconds", "Physician / Nurse", "Patient's Treatment Record"],
-      ["Answer the patient satisfaction survey", "", "1 minute", "Nurse", "Patient's Satisfaction Survey"],
-    ],
-  },
-  {
-    id: "emergency",
-    name: "Emergency Care",
-    who: ["Students, school personnel and visitors who need emergency treatment"],
-    requirements: ["None"],
-    duration: "6 minutes for assessment and first aid",
-    steps: [
-      ["The patient is brought to the clinic", "Assesses level of consciousness; circulation, airway and breathing (CAB); injuries and bleeding", "2 minutes", "Physician / Nurse"],
-      ["", "Gives first aid", "4 minutes", "Physician / Nurse"],
-      ["", "Transports the patient to the most appropriate health facility, accompanying them if necessary", "", "Nurse", "Physician / Nurse's Referral Note"],
-      ["", "Notifies the patient's parent or guardian", "", "Nurse"],
-      ["", "Documents the incident", "", "Nurse", "Daily Treatment Record"],
-      ["", "Follows up on the patient", "", "Nurse"],
-    ],
-  },
-  {
-    id: "referral",
-    name: "Referral",
-    who: ["Students, school personnel and official visitors who need further medical treatment or laboratory examinations"],
-    requirements: ["None"],
-    duration: "15 minutes",
-    steps: [
-      ["Visit the clinic for consultation if symptoms persist after treatment, for serious illness, or if you need laboratory work-up", "Evaluates whether you need further observation or immediate referral", "5 minutes", "Physician / Nurse"],
-      ["", "Explains the details of the referral", "7 minutes", "Physician / Nurse"],
-      ["", "Calls or notifies your parent or guardian", "2 minutes", "Nurse"],
-      ["", "Gives you the referral note and asks you to return for follow-up", "1 minute", "Physician / Nurse", "Physician / Nurse's Referral Note"],
-    ],
-  },
-  {
-    id: "physical",
-    name: "Physical Examination",
-    note: "Offered during the enrollment period.",
-    who: [
-      "All incoming students (undergraduate, special programs and graduate school)",
-      "Undergraduate returnees not enrolled for one semester or more",
-      "Graduate school and special program returnees not enrolled for two years or more",
-      "Transferees",
-      "Cross-enrollees",
-    ],
-    duration: "15 minutes",
-    steps: [
-      ["Submit your medical requirements", "Screens the requirements", "2 minutes", "Nurse"],
-      ["", "Gives you the physical examination report and asks you to fill in your personal information", "1 minute", "Nurse", "Physical Examination Report"],
-      ["Fill in your personal information and give the form to the school nurse", "Interviews you about your health history and present conditions, assesses your health and takes vital signs", "10 minutes", "Nurse", "Physical Examination Report"],
-      ["", "Informs you of the findings", "1 minute", "Physician / Nurse", "Physical Examination Report"],
-      ["", "Directs you to the next step of enrollment", "1 minute", "Physician / Nurse", "Physical Examination Report"],
-    ],
-  },
-];
-
-const EXAM_REQUIREMENTS = [
-  {
-    group: "Freshmen, shiftees, transferees and returnees",
-    items: ["Chest X-ray (PA view) result", "Complete Blood Count", "Medical Certificate", "Drug Test"],
-  },
-  {
-    group: "Food-related programs: BSHM, BSTrM, Food Tech, BTTE major in Foods and Services Technology",
-    items: ["Chest X-ray (PA view) result", "Complete Blood Count", "Stool Examination Result", "Medical Certificate", "Drug Test"],
-  },
-  {
-    group: "All BSMAR E students (freshmen and old students)",
-    items: ["Chest X-ray (PA view) result", "Audiometry", "Eyesight: Ishihara, Lantern or other color perception test", "HBs Ag", "Psychological test", "Urinalysis", "Complete Blood Count", "Stool Examination Result", "Medical Certificate", "Drug Test"],
-    note: "All results must be from DOH and MARINA accredited laboratories.",
-  },
-];
 
 const NAV = [["Home", "home"], ["Services", "services"], ["Hours", "hours"], ["Contact", "contact"]];
 
@@ -122,9 +26,12 @@ function Carousel() {
   const position = (i, current) => ((i - current + 1 + total) % total) - 1;
 
   useEffect(() => {
-    const timer = setTimeout(() => go(index + 1), SLIDE_DELAY);
+    const timer = setTimeout(
+      () => setSlide((s) => ({ index: (s.index + 1) % total, last: s.index })),
+      SLIDE_DELAY
+    );
     return () => clearTimeout(timer);
-  }, [index]);
+  }, [index, total]);
 
   return (
     <div className="carousel" style={{ aspectRatio: SLIDE_RATIO }} role="region"
@@ -153,8 +60,6 @@ function Carousel() {
 
 export default function LandingPage({ onBook, onLogin }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [activeId, setActiveId] = useState(SERVICES[0].id);
-  const service = SERVICES.find((s) => s.id === activeId);
 
   return (
     <div className="lp" id="home">

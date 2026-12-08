@@ -4,6 +4,7 @@ from app.api.auth import require_session, require_staff
 from app.models.clinic import (
     BookingCheckIn,
     ConsultationIn,
+    PhotoUpdate,
     ProfileUpdate,
     StageChange,
     VisitCreate,
@@ -128,3 +129,12 @@ def save_my_profile(
     user: dict = Depends(_patient_only),
 ) -> dict:
     return {"profile": clinic_service.update_profile(user, request.model_dump())}
+
+
+@router.patch("/me/profile/photo")
+def save_my_photo(
+    request: PhotoUpdate = Body(...),
+    user: dict = Depends(_patient_only),
+) -> dict:
+    """Set or remove only the profile picture (the rest of the profile is left alone)."""
+    return {"profile": clinic_service.update_photo(user, request.photoUrl)}
