@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta, timezone
 from fastapi import HTTPException
 
 from app.models.clearance import ChecklistIn, ClearanceOpenIn, DecisionIn
+from app.services.notification_service import notify, notify_role
 from app.repositories import account_repository, clearance_repository as repo, clinic_repository
 
 MANILA = timezone(timedelta(hours=8))
@@ -123,6 +124,7 @@ def open_clearance(user: dict, request: ClearanceOpenIn) -> dict:
     clinic_repository.add_activity(
         f"Medical clearance opened for {account['full_name']} ({school_year})", user["role"], user["idNumber"]
     )
+    notify(account["id_number"], f"A medical clearance was opened for you ({school_year}). The nurse will check your requirements.", "clearance")
     return _view(_get(clearance_id))
 
 
@@ -151,6 +153,7 @@ def send_to_doctor(user: dict, clearance_id: int) -> dict:
     clinic_repository.add_activity(
         f"Medical clearance of {item['patient_name']} was sent to the doctor", user["role"], user["idNumber"]
     )
+    notify_role("doctor", f"Medical clearance of {item['patient_name']} is ready for your decision", "clearance")
     return _view(_get(clearance_id))
 
 
@@ -168,4 +171,5 @@ def decide(user: dict, clearance_id: int, request: DecisionIn) -> dict:
     clinic_repository.add_activity(
         f"Medical clearance of {item['patient_name']}: {DECISIONS[request.decision]}", user["role"], user["idNumber"]
     )
+    notify(item["id_number"], f"Your medical clearance was decided: {DECISIONS[request.decision]}.", "clearance")
     return _view(_get(clearance_id))

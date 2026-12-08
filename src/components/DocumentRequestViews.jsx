@@ -508,17 +508,19 @@ export function usePendingRequests(token) {
 
 export function StaffRequestsPanel({ token, role }) {
   const { data, error, reload, refresh, refreshing } = useApi(token, "document-requests", { every: 15000 });
-  const [filter, setFilter] = useState("pending");
+  const [filter, setFilter] = useState("all");
   const [action, setAction] = useState(null); // { item, mode }
   const [sheet, setSheet] = useState(null);
   const [notice, setNotice] = useState("");
   const all = data?.requests || [];
-  const shown = all.filter((r) => (filter === "pending" ? r.status === "pending" : r.status !== "pending"));
+  const shown = all.filter((r) => filter === "all" || (filter === "pending" ? r.status === "pending" : r.status !== "pending"));
   const pending = all.filter((r) => r.status === "pending").length;
 
   const remove = async (item) => {
     const yes = await confirmAction({
-      title: "Delete this request?", message: `It will be removed from your list. The patient and the clinic record keep it.`,
+      title: "Delete this request?", message: item.status === "issued"
+        ? "It will be removed from this list only. The patient keeps the document and it stays under Issued documents."
+        : "It will be removed from your list. The patient and the clinic record keep it.",
       confirmLabel: "Yes, delete", cancelLabel: "Keep it", tone: "danger",
     });
     if (!yes) return;
@@ -539,18 +541,19 @@ export function StaffRequestsPanel({ token, role }) {
       {error && <p className="ad-error" role="alert">{error}</p>}
       {notice && <p className="dr-note" role="status">{notice}</p>}
       <div className="dr-tabs" role="group" aria-label="Show">
+        <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>All ({all.length})</button>
         <button type="button" aria-pressed={filter === "pending"} onClick={() => setFilter("pending")}>Pending ({pending})</button>
         <button type="button" aria-pressed={filter === "handled"} onClick={() => setFilter("handled")}>Answered</button>
       </div>
       {shown.length === 0 ? (
-        <Empty icon="file">{filter === "pending" ? "No pending requests. New ones from patients will appear here." : "Nothing answered yet."}</Empty>
+        <Empty icon="file">{filter === "handled" ? "Nothing answered yet." : "No requests. New ones from patients will appear here."}</Empty>
       ) : (
         <ul className="dr-list">
           {shown.map((item) => (
             <li key={item.id} className="dr-item">
               <div className="dr-top">
                 <strong>{item.typeLabel} <small>{item.reference}</small></strong>
-                <span><span className={`dr-chip ${item.status}`}>{STATUS[item.status]}</span> <small>{stamp(item.requestedAt)}</small></span>
+                <span><span className={`dr-chip ${item.status}`}>{item.status === "issued" ? "✓ Issued" : STATUS[item.status]}</span> <small>{stamp(item.requestedAt)}</small></span>
               </div>
               <Details item={item} forStaff token={token} />
               {item.type === "referral" && item.status === "pending" && !item.hasVisit && (
@@ -568,7 +571,7 @@ export function StaffRequestsPanel({ token, role }) {
                   <DownloadButton token={token} path={`document-requests/${item.id}/file`} name={item.fileName} onError={setNotice} />
                 )}
                 {item.status === "issued" && <button type="button" className="dr-btn ghost small" onClick={() => setSheet(item)}>View and print</button>}
-                {(item.status === "declined" || item.status === "cancelled") && <button type="button" className="dr-btn red small" onClick={() => remove(item)}>Delete</button>}
+                {item.status !== "pending" && <button type="button" className="dr-btn red small" onClick={() => remove(item)}>Delete</button>}
               </div>
             </li>
           ))}

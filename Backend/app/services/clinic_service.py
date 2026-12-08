@@ -12,6 +12,7 @@ from decimal import Decimal, InvalidOperation
 
 from fastapi import HTTPException
 
+from app.services.notification_service import notify
 from app.repositories import account_repository, medicine_repository
 from app.repositories import clinic_repository as repo
 from app.repositories.booking_repository import SERVICE_NAMES
@@ -309,6 +310,7 @@ def check_in_booking(user: dict, request) -> dict:
         user["idNumber"], appointment["appointment_id"],
     )
     _log(user, f"{name} checked in from an online booking")
+    notify((repo.get_visit(visit_id) or {}).get("id_number"), "You are checked in. Please wait for your turn.", "queue")
     return {"message": f"{name} checked in.", "visitId": visit_id}
 
 
@@ -361,6 +363,7 @@ def change_stage(user: dict, visit_id: int, stage: str) -> dict:
     repo.set_stage(visit_id, stage)
     text = f"{visit['name']}'s visit is complete" if stage == "Done" else f"{visit['name']} moved to {stage}"
     _log(user, text)
+    notify(visit["id_number"], "Your visit is complete. Thank you!" if stage == "Done" else f"Your turn: please proceed to the {stage.lower()}.", "queue")
     return {"message": text}
 
 

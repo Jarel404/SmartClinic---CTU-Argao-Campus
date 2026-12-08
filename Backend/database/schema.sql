@@ -299,6 +299,21 @@ BEGIN
 END
 GO
 
+/* In-app notifications: one row per person who should see the message. */
+IF OBJECT_ID(N'dbo.notifications', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.notifications (
+        notification_id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_notifications PRIMARY KEY,
+        account_id      INT NOT NULL CONSTRAINT FK_notifications_account REFERENCES dbo.accounts (account_id) ON DELETE CASCADE,
+        kind            NVARCHAR(30)  NOT NULL CONSTRAINT DF_notifications_kind DEFAULT (N'info'),
+        message         NVARCHAR(300) NOT NULL,
+        is_read         BIT           NOT NULL CONSTRAINT DF_notifications_read DEFAULT (0),
+        created_at      DATETIME2(3)  NOT NULL CONSTRAINT DF_notifications_created DEFAULT (SYSUTCDATETIME())
+    );
+    CREATE INDEX IX_notifications_account ON dbo.notifications (account_id, is_read, created_at DESC);
+END
+GO
+
 /* ---------------------------------------------------------------------------
    Part 6: login sessions and password-reset codes
    Only SHA-256 hashes are stored, never the token or the 6-digit code itself.
@@ -361,6 +376,21 @@ BEGIN
         created_by   INT NULL CONSTRAINT FK_exam_schedules_account REFERENCES dbo.accounts (account_id) ON DELETE SET NULL,
         created_at   DATETIME2(3) NOT NULL CONSTRAINT DF_exam_schedules_created DEFAULT (SYSUTCDATETIME()),
         CONSTRAINT UQ_exam_schedules_day_course UNIQUE (exam_date, course)
+    );
+END
+GO
+
+/* Days the clinic doctor is on campus. The secretary posts them; patients read them. */
+IF OBJECT_ID(N'dbo.doctor_availability', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.doctor_availability (
+        availability_id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_doctor_availability PRIMARY KEY,
+        avail_date      DATE NOT NULL CONSTRAINT UQ_doctor_availability_date UNIQUE,
+        start_time      NVARCHAR(5) NOT NULL,            -- "09:00"
+        end_time        NVARCHAR(5) NOT NULL,            -- "15:00"
+        note            NVARCHAR(200) NULL,              -- "Physical examination day"
+        created_by      INT NULL CONSTRAINT FK_doctor_availability_account REFERENCES dbo.accounts (account_id) ON DELETE SET NULL,
+        created_at      DATETIME2(3) NOT NULL CONSTRAINT DF_doctor_availability_created DEFAULT (SYSUTCDATETIME())
     );
 END
 GO

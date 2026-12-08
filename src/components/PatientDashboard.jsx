@@ -5,6 +5,7 @@ import PriorityLane from "./PriorityLane";
 import ClinicServices from "./ClinicServices";
 import { confirmLogout } from "./ConfirmDialog";
 import CampusFooter from "./CampusFooter";
+import NotificationBell from "./NotificationBell";
 
 const slideFiles = import.meta.glob("../assets/{first,second,third}.png", { eager: true, import: "default" });
 const logoFiles = import.meta.glob("../assets/logo.png", { eager: true, import: "default" });
@@ -209,6 +210,7 @@ export default function LandingPage({ patient, onLogout, onViewProfile, onBook }
             {NAV.map(([label, id]) => (
               <a key={id} href={`#${id}`} onClick={() => setMenuOpen(false)}>{label}</a>
             ))}
+            <NotificationBell />
             <div className="profile-menu" ref={profileRef}>
               <button
                 type="button"

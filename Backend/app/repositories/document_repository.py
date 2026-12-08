@@ -80,9 +80,11 @@ def list_for_patient(id_number: str) -> list[dict]:
         return [_from_row(row) for row in cursor.fetchall()]
 
 
-def list_for_staff(types: list[str], status: str | None = None) -> list[dict]:
+def list_for_staff(types: list[str], status: str | None = None, include_hidden: bool = False) -> list[dict]:
     marks = ", ".join("?" for _ in types)
-    sql = _SELECT + f" WHERE r.doc_type IN ({marks}) AND r.hidden_by_staff = 0"
+    sql = _SELECT + f" WHERE r.doc_type IN ({marks})"
+    if not include_hidden:
+        sql += " AND r.hidden_by_staff = 0"
     params: list = list(types)
     if status:
         sql += " AND r.status = ?"
@@ -149,14 +151,15 @@ def hide_for_patient(request_id: int, id_number: str) -> bool:
 
 
 def hide_for_staff(request_id: int) -> bool:
-    """Staff clear a declined or cancelled request from their list. The patient still sees it."""
+    """Staff clear an answered request from their Requests list. The patient still sees it, and an
+    issued document stays in the secretary's Issued documents."""
     with closing(get_connection()) as connection:
         with connection:
             cursor = connection.cursor()
             cursor.execute(
                 """
                 UPDATE dbo.document_requests SET hidden_by_staff = 1
-                WHERE request_id = ? AND status IN (N'declined', N'cancelled')
+                WHERE request_id = ? AND status IN (N'issued', N'declined', N'cancelled')
                 """,
                 request_id,
             )

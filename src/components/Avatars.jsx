@@ -8,8 +8,9 @@ import { useEffect, useState } from "react";
 import { staffRequest } from "./bookingsApi";
 
 // Photos for lists that only know the ID number (document requests, clearances).
-// Each photo is fetched once and kept for 2 minutes, so a changed picture shows up soon.
-const KEEP_MS = 120000;
+// Each photo is kept for 15 seconds, so a changed picture shows up soon. A failed request is
+// never kept, so a hiccup cannot leave a patient without a picture.
+const KEEP_MS = 15000;
 const kept = new Map(); // id -> { url, at }
 const asking = new Map(); // id -> Promise
 
@@ -20,10 +21,13 @@ function fetchPhoto(token, idNumber) {
     asking.set(
       idNumber,
       staffRequest(token, `clinic/people/${encodeURIComponent(idNumber)}/photo`)
-        .then((data) => data.photoUrl || "")
-        .catch(() => "")
-        .then((url) => {
+        .then((data) => {
+          const url = data.photoUrl || "";
           kept.set(idNumber, { url, at: Date.now() });
+          return url;
+        })
+        .catch(() => kept.get(idNumber)?.url || "")
+        .then((url) => {
           asking.delete(idNumber);
           return url;
         })
@@ -37,8 +41,12 @@ export function PersonAvatar({ token, idNumber, name, size = 40 }) {
   const [photo, setPhoto] = useState(() => kept.get(idNumber)?.url || "");
   useEffect(() => {
     let alive = true;
-    if (token && idNumber) fetchPhoto(token, idNumber).then((url) => alive && setPhoto(url));
-    return () => { alive = false; };
+    const load = () => token && idNumber && fetchPhoto(token, idNumber).then((url) => alive && setPhoto(url));
+    load();
+    const again = () => { if (document.visibilityState === "visible") load(); };
+    document.addEventListener("visibilitychange", again);
+    window.addEventListener("focus", again);
+    return () => { alive = false; document.removeEventListener("visibilitychange", again); window.removeEventListener("focus", again); };
   }, [token, idNumber]);
   return <PatientAvatar patient={{ name, photo }} size={size} />;
 }

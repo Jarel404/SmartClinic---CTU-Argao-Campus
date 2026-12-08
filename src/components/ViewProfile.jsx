@@ -228,7 +228,7 @@ function Field({ field, value, editing, error, onChange, extra }) {
   );
 }
 
-export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, onSavePhoto, onRequestEmailCode, onConfirmEmailCode, onChangePassword, onBook, accessToken }) {
+export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, onSavePhoto, onRefresh, onRequestEmailCode, onConfirmEmailCode, onChangePassword, onBook, accessToken }) {
   const results = useMyVisits(accessToken);
   const [view, setView] = useState("profile"); // "profile" or "results"
   const jumpTo = useRef(""); // section to scroll to after leaving My Results
@@ -332,6 +332,19 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
     }
     setSaved((previous) => ({ ...previous, photoUrl }));
     return true;
+  };
+
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = async () => {
+    if (!onRefresh || refreshing || editing) return;
+    setRefreshing(true);
+    const [result] = await Promise.all([onRefresh(), new Promise((done) => setTimeout(done, 600))]);
+    setRefreshing(false);
+    if (result?.ok === false) return notify(result.message, true);
+    const next = normalizePatient({ ...saved, ...result.profile });
+    setSaved(next);
+    setDraft(next);
+    notify("Profile refreshed");
   };
 
   const startEdit = (key) => {
@@ -449,6 +462,12 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
     if (file.size > 2 * 1024 * 1024) return notify("The picture must be 2 MB or smaller", true);
     const reader = new FileReader();
     reader.onload = async () => {
+      const yes = await confirmAction({
+        title: "Use this as your profile photo?",
+        message: `"${file.name}" will replace your current picture and be visible to the clinic staff who serve you.`,
+        confirmLabel: "Yes, upload",
+      });
+      if (!yes) return;
       if (!(await storePhoto(reader.result))) return;
       setDraft((previous) => ({ ...previous, photoUrl: reader.result }));
       notify("Photo updated");
@@ -496,6 +515,13 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
             <span><strong>Smart<em>Clinic</em></strong><small>Kahimsug Clinic</small></span>
           </button>
           <div className="vp-nav-actions">
+            {onRefresh && (
+              <button type="button" className={`vp-btn line${refreshing ? " spin" : ""}`} onClick={refresh}
+                disabled={refreshing || editing} title={editing ? "Save or cancel your edits first" : "Reload your profile"}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5" /></svg>
+                <span>{refreshing ? "Refreshing…" : "Refresh"}</span>
+              </button>
+            )}
             <button type="button" className="vp-btn line" onClick={() => leave(onBack)}>
               <Icon name="back" /><span>Back to home</span>
             </button>
@@ -803,6 +829,9 @@ body { margin: 0; }
 .vp .vp-ring > svg { position:absolute; inset:0; width:100%; height:100%; transform:rotate(-90deg); }
 .vp-ring circle { stroke:#ffffff33; stroke-width:6; }
 .vp-ring circle.value { stroke:#ffc933; stroke-dasharray:100; transition:stroke-dashoffset 1s ease; animation:vp-ring 1.2s ease backwards; }
+.vp-btn.spin svg { animation:vp-spin .8s linear infinite; }
+@keyframes vp-spin { to { transform:rotate(360deg); } }
+.vp-btn:disabled { opacity:.6; cursor:not-allowed; }
 .vp-photo { position:absolute; inset:11px; overflow:hidden; border-radius:50%; background:#dcebff; }
 .vp-photo img, .vp-mini img { width:100%; height:100%; object-fit:cover; display:block; }
 .vp .vp-person { width:100%; height:100%; display:block; fill:var(--blue); stroke:none; }

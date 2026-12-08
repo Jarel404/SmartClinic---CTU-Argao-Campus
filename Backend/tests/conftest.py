@@ -10,7 +10,7 @@ from fastapi import HTTPException
 
 from datetime import datetime, timezone
 
-from app.repositories import account_repository, booking_repository, clinic_repository, document_repository, exam_schedule_repository, hours_repository, session_repository
+from app.repositories import account_repository, booking_repository, clinic_repository, document_repository, doctor_schedule_repository, exam_schedule_repository, hours_repository, notification_repository, session_repository
 import app.repositories as _repositories
 
 def _utcnow():
@@ -462,6 +462,40 @@ def fake_database(monkeypatch):
     monkeypatch.setattr(exam_schedule_repository, "update_schedule", exam_update)
     monkeypatch.setattr(exam_schedule_repository, "delete_schedule", exam_delete)
 
+    # ------------------------------------------------------ doctor availability
+    avail_rows: list[dict] = []
+    avail_next = [1]
+
+    def avail_clash(day, ignore=None):
+        return any(r["date"] == day and r["id"] != ignore for r in avail_rows)
+
+    def avail_create(day, start, end, note, created_by):
+        if avail_clash(day):
+            raise doctor_schedule_repository._taken()
+        avail_rows.append({"id": avail_next[0], "date": day, "start": start, "end": end, "note": note or ""})
+        avail_next[0] += 1
+        return avail_rows[-1]["id"]
+
+    def avail_update(availability_id, day, start, end, note):
+        if avail_clash(day, availability_id):
+            raise doctor_schedule_repository._taken()
+        for r in avail_rows:
+            if r["id"] == availability_id:
+                r.update(date=day, start=start, end=end, note=note or "")
+                return True
+        return False
+
+    def avail_delete(availability_id):
+        before = len(avail_rows)
+        avail_rows[:] = [r for r in avail_rows if r["id"] != availability_id]
+        return len(avail_rows) < before
+
+    monkeypatch.setattr(doctor_schedule_repository, "list_from", lambda first: sorted((dict(r) for r in avail_rows if r["date"] >= first), key=lambda r: r["date"]))
+    monkeypatch.setattr(doctor_schedule_repository, "get", lambda aid: next((dict(r) for r in avail_rows if r["id"] == aid), None))
+    monkeypatch.setattr(doctor_schedule_repository, "create", avail_create)
+    monkeypatch.setattr(doctor_schedule_repository, "update", avail_update)
+    monkeypatch.setattr(doctor_schedule_repository, "delete", avail_delete)
+
     # -------------------------------------------------------- document requests
     doc_rows: list[dict] = []
     doc_next = [1]
@@ -507,9 +541,9 @@ def fake_database(monkeypatch):
         row.update(status="cancelled", handled_at=_utcnow())
         return True
 
-    def doc_for_staff(types, status=None):
+    def doc_for_staff(types, status=None, include_hidden=False):
         rows = [r for r in reversed(doc_rows) if r["type"] in types and (status is None or r["status"] == status)
-                and not r.get("hidden_staff")]
+                and (include_hidden or not r.get("hidden_staff"))]
         return [doc_view(r) for r in rows]
 
     monkeypatch.setattr(document_repository, "get_request", lambda rid: next((doc_view(r) for r in doc_rows if r["id"] == rid), None))
@@ -520,7 +554,8 @@ def fake_database(monkeypatch):
     monkeypatch.setattr(document_repository, "list_for_staff", doc_for_staff)
     def doc_hide(flag, request_id, id_number=None):
         row = next((r for r in doc_rows if r["id"] == request_id), None)
-        if not row or row["status"] not in ("declined", "cancelled"):
+        allowed = ("declined", "cancelled") if flag == "hidden_patient" else ("issued", "declined", "cancelled")
+        if not row or row["status"] not in allowed:
             return False
         if id_number is not None and row["id_number"].lower() != id_number.lower():
             return False
@@ -534,6 +569,36 @@ def fake_database(monkeypatch):
     monkeypatch.setattr(document_repository, "get_attachment", lambda rid: next((
         {"id_number": r["id_number"], "type": r["type"], "status": r["status"], "name": r["file_name"], "data": r["file_data"]}
         for r in doc_rows if r["id"] == rid and r["file_data"] is not None), None))
+
+
+    # ---- notifications
+    notes: list[dict] = []
+
+    def note_add(id_number, kind, message):
+        notes.append({"id": len(notes) + 1, "owner": id_number.lower(), "kind": kind, "message": message,
+                      "read": False, "created_at": _utcnow()})
+
+    def note_add_role(role, kind, message):
+        for a in accounts.values():
+            if a["role"] == role and a.get("is_active", True):
+                note_add(a["id_number"], kind, message)
+
+    def note_list(id_number, limit):
+        return [dict(n) for n in reversed(notes) if n["owner"] == id_number.lower()][:limit]
+
+    def note_unread(id_number):
+        return sum(1 for n in notes if n["owner"] == id_number.lower() and not n["read"])
+
+    def note_read(id_number, notification_id):
+        for n in notes:
+            if n["owner"] == id_number.lower() and (notification_id is None or n["id"] == notification_id):
+                n["read"] = True
+
+    monkeypatch.setattr(notification_repository, "add_for_person", note_add)
+    monkeypatch.setattr(notification_repository, "add_for_role", note_add_role)
+    monkeypatch.setattr(notification_repository, "list_for", note_list)
+    monkeypatch.setattr(notification_repository, "count_unread", note_unread)
+    monkeypatch.setattr(notification_repository, "mark_read", note_read)
 
 
 # ---------------------------------------------------------------------------

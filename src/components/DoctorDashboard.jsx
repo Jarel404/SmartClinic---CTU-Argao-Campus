@@ -1,3 +1,4 @@
+import { DoctorAvailabilityCard } from "./DoctorAvailabilityCard";
 import { useState } from "react";
 import {
   ActivityCard, FlagChips, FormEnd, Hero, HoursCard, MiniList, PatientHeader, QuickActions, QueueView, RecordBody,
@@ -189,6 +190,7 @@ export default function DoctorDashboard({ currentUser, onLogout, accessToken }) 
             ]} />
 
             <HoursCard hours={hours} index={3} />
+            <section className="ad-card" style={{ "--i": 3 }}><h2>My campus schedule</h2><DoctorAvailabilityCard limit={3} /></section>
             <ActivityCard activity={data.activity} index={4} />
           </div>
         </div>

@@ -3,6 +3,7 @@ import { Suspense, lazy, useEffect, useState } from "react";
 
 import LoginPage from "./components/LoginPage";
 import ClinicHomePage from "./components/ClinicHomePage";
+import PageLoader from "./components/PageLoader";
 import { PageCurtain, usePageTransition } from "./components/PageTransition";
 
 // The home and login pages load first. Every other page is a separate file that the
@@ -148,6 +149,8 @@ export default function App() {
       if (!response.ok) {
         return { ok: false, message: data.message || "Could not create the account." };
       }
+      // A new account goes straight to its dashboard; if that sign-in fails, the "Account created" screen still shows.
+      await handleLogin({ idNumber: account.idNumber, password: account.password, role: "user" });
       return { ok: true };
     } catch {
       return { ok: false, message: "Could not reach the server. Please try again." };
@@ -282,6 +285,20 @@ export default function App() {
     }
   };
 
+  // Re-reads the signed-in patient's profile (the Refresh button on the profile page).
+  const refreshPatient = async () => {
+    if (!session?.accessToken) return { ok: false, message: "Please log in again." };
+    try {
+      const response = await fetch("/api/me/profile", { headers: { Authorization: `Bearer ${session.accessToken}` } });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) return { ok: false, message: data?.message || "Could not refresh your profile." };
+      setPatient((current) => ({ ...current, ...data }));
+      return { ok: true, profile: data };
+    } catch {
+      return { ok: false, message: "Could not reach the server. Please try again." };
+    }
+  };
+
   const logout = async (destination = "login") => {
     forgetLastAnswers();
     if (session?.accessToken) {
@@ -369,6 +386,7 @@ export default function App() {
           onLogout={logout}
           onSaveProfile={savePatientProfile}
           onSavePhoto={savePatientPhoto}
+          onRefresh={refreshPatient}
           onRequestEmailCode={requestEmailCode}
           onConfirmEmailCode={confirmEmailCode}
           accessToken={session?.accessToken}
@@ -415,7 +433,7 @@ export default function App() {
   return (
     <>
       {authNotice && page !== "login" && <p role="alert">{authNotice}</p>}
-      <Suspense fallback={<main aria-busy="true"><p role="status">Loading...</p></main>}>
+      <Suspense fallback={<PageLoader />}>
         {renderPage()}
       </Suspense>
       <PageCurtain curtain={curtain} />

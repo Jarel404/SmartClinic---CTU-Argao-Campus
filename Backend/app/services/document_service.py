@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta
 from fastapi import HTTPException
 
 from app.models.documents import DeclineIn, DocumentRequestIn, IssueIn
+from app.services.notification_service import notify, notify_role
 from app.repositories import clinic_repository, document_repository as repo
 
 LABELS = {"excuse": "Excuse slip", "referral": "Referral letter"}
@@ -77,6 +78,8 @@ def create_request(user: dict, request: DocumentRequestIn) -> dict:
         )
     request_id = repo.create_request(user["idNumber"], request.type, " ".join(request.reason.split()), absent_from, absent_to)
     clinic_repository.add_activity(f"{LABELS[request.type]} was requested", user["role"], user["idNumber"])
+    for role in (("doctor",) if request.type == "referral" else ("nurse", "doctor")):
+        notify_role(role, f"New {LABELS[request.type].lower()} request from {user['fullName']}", "document")
     return _view(repo.get_request(request_id))
 
 
@@ -104,13 +107,13 @@ def list_for_staff(user: dict) -> dict:
 def list_issued(user: dict) -> dict:
     """Printable documents. The secretary gets the document itself, never the patient's reason."""
     types = ["excuse", "referral"] if user["role"] in ("doctor", "secretary") else ["excuse"]
-    return {"requests": [_view(item, with_reason=False) for item in repo.list_for_staff(types, "issued")]}
+    return {"requests": [_view(item, with_reason=False) for item in repo.list_for_staff(types, "issued", include_hidden=True)]}
 
 
 def delete_for_staff(user: dict, request_id: int) -> dict:
     _open_for(user, request_id)
     if not repo.hide_for_staff(request_id):
-        raise HTTPException(status_code=409, detail="Only declined or cancelled requests can be deleted.")
+        raise HTTPException(status_code=409, detail="A request that is still waiting for an answer can't be deleted.")
     return {"message": "Request deleted."}
 
 
@@ -162,6 +165,7 @@ def issue(user: dict, request_id: int, body: IssueIn) -> dict:
                         referred_to, body.remarks.strip(), file_name, file_data):
         raise _taken(repo.get_request(request_id))
     clinic_repository.add_activity(f"{LABELS[item['type']]} was issued", user["role"], user["idNumber"])
+    notify(item["id_number"], f"Your {LABELS[item['type']].lower()} is ready. Open Documents to view or download it.", "document")
     return _view(repo.get_request(request_id))
 
 
@@ -175,6 +179,7 @@ def decline(user: dict, request_id: int, body: DeclineIn) -> dict:
     if not repo.resolve(request_id, "declined", user["idNumber"], message, None, None, "", ""):
         raise _taken(repo.get_request(request_id))
     clinic_repository.add_activity(f"{LABELS[item['type']]} request was declined", user["role"], user["idNumber"])
+    notify(item["id_number"], f"Your {LABELS[item['type']].lower()} request was declined. Open Documents to read why.", "document")
     return _view(repo.get_request(request_id))
 
 

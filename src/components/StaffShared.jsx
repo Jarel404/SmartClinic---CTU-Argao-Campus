@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import headerLogo from "../assets/CTU Logo.png";
 import { confirmAction, confirmLogout } from "./ConfirmDialog";
 import { runAction } from "./ActionStatus";
+import NotificationBell from "./NotificationBell";
 import { AvatarStack, PatientAvatar } from "./Avatars";
 import { useClinicHours, useClinicQueue } from "./clinicApi";
 
@@ -302,6 +303,7 @@ export function StaffShell({ user, roleLabel, tabs, view, onView, onLogout, moda
           </nav>
 
           <div className="ad-user">
+            <NotificationBell />
             <span className="ad-avatar">{displayName.charAt(0).toUpperCase()}</span>
             <div><strong>{displayName}</strong><small>{isNumber && rawName ? `${roleLabel} · ID ${rawName}` : roleLabel}</small></div>
             <button type="button" className="ad-logout" onClick={async () => { if (await confirmLogout()) onLogout(); }}>Log out</button>
@@ -748,7 +750,7 @@ body { margin: 0; }
 .ad-tabs svg { width:17px; height:17px; }
 .ad .ad-tab-badge { display:inline-grid; place-items:center; min-width:18px; height:18px; padding:0 5px; border-radius:9px; background:#e8a400; color:#3b2a00; font-size:.68rem; font-weight:700; line-height:1; }
 .ad-user { flex:none; display:flex; align-items:center; gap:10px; white-space:nowrap; }
-.ad-user > div { display:flex; flex-direction:column; line-height:1.35; }
+.ad-user > div:not(.nb) { display:flex; flex-direction:column; line-height:1.35; }
 .ad-user strong { color:var(--navy); font-size:.85rem; white-space:nowrap; }
 .ad-avatar { flex:none; width:40px; height:40px; display:grid; place-items:center; border-radius:50%; background:var(--navy); color:#fff; font-size:.8rem; font-weight:700; }
 .ad-avatar.soft { background:var(--soft); color:var(--blue-text); }
@@ -967,7 +969,7 @@ body { margin: 0; }
   .ad .ad-tabs button[aria-current] { background:var(--blue); }
   .ad-logo img { width:42px; height:42px; }
   .ad-logo strong { font-size:1.1rem; }
-  .ad-user > div, .ad-user .ad-avatar { display:none; }
+  .ad-user > div:not(.nb), .ad-user .ad-avatar { display:none; }
   .ad-hero { flex-direction:column; padding:20px 18px 52px; }
   .ad-clock { align-items:flex-start; text-align:left; }
   .ad-clock strong { font-size:1.4rem; }

@@ -220,3 +220,20 @@ def test_declining_never_stores_a_file():
     done = client.post(f"/api/document-requests/{request_id}/decline", json={"message": "Please come in.", "attachment": attach()},
                        headers=login(client, "doctor"))
     assert done.status_code == 200 and done.json()["hasFile"] is False
+
+
+def test_staff_can_clear_an_issued_request_from_their_list_but_the_document_stays():
+    client = TestClient(app)
+    ask(client, EXCUSE)
+    nurse, secretary = login(client, "nurse"), login(client, "secretary")
+    request_id = client.get("/api/document-requests", headers=nurse).json()["requests"][0]["id"]
+    # A request that is still waiting cannot be deleted.
+    assert client.delete(f"/api/document-requests/{request_id}", headers=nurse).status_code == 409
+    assert client.post(f"/api/document-requests/{request_id}/issue", json={}, headers=nurse).status_code == 200
+    # Issuing does not remove it from the Requests list.
+    assert [r["status"] for r in client.get("/api/document-requests", headers=nurse).json()["requests"]] == ["issued"]
+    assert client.delete(f"/api/document-requests/{request_id}", headers=nurse).status_code == 200
+    assert client.get("/api/document-requests", headers=nurse).json()["requests"] == []
+    # The patient's copy and the secretary's counter list are untouched.
+    assert client.get("/api/me/document-requests", headers=login(client, "user")).json()["requests"][0]["status"] == "issued"
+    assert len(client.get("/api/document-requests/issued", headers=secretary).json()["requests"]) == 1

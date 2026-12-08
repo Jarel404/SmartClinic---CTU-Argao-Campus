@@ -15,6 +15,8 @@ from app.api.exam_schedule import router as exam_schedule_router
 from app.api.health import router as health_router
 from app.api.hours import router as hours_router
 from app.api.inventory import router as inventory_router
+from app.api.doctor_schedule import router as doctor_schedule_router
+from app.api.notifications import router as notifications_router
 
 app = FastAPI(title="SmartClinic API")
 
@@ -57,6 +59,8 @@ app.include_router(exam_schedule_router, prefix="/api")
 app.include_router(health_router, prefix="/api")
 app.include_router(hours_router, prefix="/api")
 app.include_router(inventory_router, prefix="/api")
+app.include_router(notifications_router, prefix="/api")
+app.include_router(doctor_schedule_router, prefix="/api")
 
 
 @app.exception_handler(HTTPException)

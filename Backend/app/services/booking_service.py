@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 from fastapi import HTTPException
 
 from app.models.bookings import BookingCreate, BookingService, BookingUpdate
+from app.services.notification_service import notify, notify_role
 from app.repositories import booking_repository
 from app.services import hours_service
 
@@ -249,6 +250,9 @@ def create_booking(request: BookingCreate, id_number: str | None = None) -> dict
         # The database's unique (date, time) rule is the final guard against
         # two people taking the same slot, and turns a clash into a 409.
         booking_repository.create_booking(booking)
+    label = f"{booking['serviceName']} on {booking['date']} at {_time_label(booking['time'])}"
+    notify(booking["idNumber"], f"Your booking is confirmed: {label}.", "booking")
+    notify_role("secretary", f"New booking from {name}: {label}", "booking")
     return booking
 
 
@@ -393,4 +397,5 @@ def cancel_booking(reference: str) -> dict:
                 detail="This booking was already checked in, so it can't be changed.",
             )
         booking_repository.delete_booking(booking["reference"])
+    notify(booking.get("idNumber"), f"Your booking on {booking['date']} at {_time_label(booking['time'])} was cancelled.", "booking")
     return {"message": "Booking cancelled.", "reference": booking["reference"]}

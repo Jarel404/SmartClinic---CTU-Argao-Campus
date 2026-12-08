@@ -70,7 +70,7 @@ def test_patient_deletes_only_finished_requests_of_their_own(db):
     assert len(db.get("/api/document-requests", headers=doctor).json()["requests"]) == 1
 
 
-def test_staff_delete_hides_from_staff_only_and_never_an_issued_request(db):
+def test_staff_delete_hides_from_staff_only_never_a_pending_request(db):
     patient, doctor, declined_id = _declined_request(db)
     today = date.today().isoformat()
     second = db.post("/api/me/document-requests", headers=patient,
@@ -78,7 +78,8 @@ def test_staff_delete_hides_from_staff_only_and_never_an_issued_request(db):
     assert db.delete(f"/api/document-requests/{declined_id}", headers=doctor).status_code == 409  # pending
     db.post(f"/api/document-requests/{declined_id}/decline", json={"message": "Please come in."}, headers=doctor)
     db.post(f"/api/document-requests/{second}/issue", json={"referredTo": "City Hospital"}, headers=doctor)
-    assert db.delete(f"/api/document-requests/{second}", headers=doctor).status_code == 409  # issued stays
     assert db.delete(f"/api/document-requests/{declined_id}", headers=login(db, "nurse")).status_code == 200
-    assert [r["id"] for r in db.get("/api/document-requests", headers=doctor).json()["requests"]] == [second]
+    assert [r["id"] for r in db.get("/api/document-requests", headers=doctor).json()["requests"]] == [second]  # issued stays listed
+    assert db.delete(f"/api/document-requests/{second}", headers=doctor).status_code == 200  # until staff clear it
+    assert db.get("/api/document-requests", headers=doctor).json()["requests"] == []
     assert len(db.get("/api/me/document-requests", headers=patient).json()["requests"]) == 2

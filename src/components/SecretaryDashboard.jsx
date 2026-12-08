@@ -5,6 +5,7 @@ import { useBookings } from "./bookingsApi";
 import { confirmAction } from "./ConfirmDialog";
 import { AnnouncementsPanel } from "./AnnouncementViews";
 import { ExamSchedulePanel } from "./ExamScheduleViews";
+import { DoctorSchedulePanel } from "./DoctorScheduleViews";
 import { IssuedClearancesPanel } from "./ClearanceViews";
 import { IssuedDocumentsPanel } from "./DocumentRequestViews";
 import {
@@ -20,6 +21,7 @@ const TABS = [
   { key: "bookings", label: "Bookings", icon: "document" },
   { key: "queue", label: "Queue", icon: "queue" },
   { key: "exam", label: "Exams", icon: "calendar" },
+  { key: "doctor", label: "Doctor", icon: "steth" },
   { key: "documents", label: "Documents", icon: "file" },
   { key: "announcements", label: "Notices", icon: "megaphone" },
 ];
@@ -321,6 +323,7 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken 
       )}
 
       {view === "exam" && <ExamSchedulePanel token={accessToken} />}
+      {view === "doctor" && <DoctorSchedulePanel token={accessToken} />}
 
       {view === "announcements" && <AnnouncementsPanel token={accessToken} />}
 

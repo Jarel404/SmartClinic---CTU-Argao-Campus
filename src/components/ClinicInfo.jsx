@@ -1,3 +1,4 @@
+import { DoctorAvailabilityCard } from "./DoctorAvailabilityCard";
 import { useEffect, useState } from "react";
 
 /* REPLACEABLE PHOTO: save your picture as src/assets/clinic.jpg (or .png / .jpeg). */
@@ -68,6 +69,8 @@ export default function ClinicInfo() {
       <ul className="ci-highlights">
         {HIGHLIGHTS.map((h) => <li key={h}>{h}</li>)}
       </ul>
+
+      <DoctorAvailabilityCard />
 
       <div id="hours">
         <h2>Clinic schedule</h2>
