@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import AuthLayout, { Button, Field, Icon } from "./AuthLayout";
 
-// Change this if your Uvicorn server runs on a different port.
-const API_BASE = "http://127.0.0.1:3001/api";
+// Same address style as every other page. In development Vite forwards /api to the backend
+// (see vite.config.js), so the browser sees one site and no cross-site (CORS) check is needed.
+const API_BASE = "/api";
 
 async function api(path, body) {
   const response = await fetch(`${API_BASE}/${path}`, {
