@@ -273,6 +273,18 @@ export function StaffShell({ user, roleLabel, tabs, view, onView, onLogout, moda
   const rawName = user?.name || "";
   const isNumber = /^[\d\s-]*$/.test(rawName); // an ID number is not a name
   const displayName = isNumber || !rawName ? roleLabel : rawName;
+  const [menu, setMenu] = useState(false); // phone menu: the tabs and Log out
+  const pending = tabs.reduce((sum, tab) => sum + (tab.badge > 0 ? tab.badge : 0), 0);
+  const current = tabs.find((tab) => tab.key === view) || tabs[0];
+
+  useEffect(() => {
+    if (!menu) return undefined;
+    const onKey = (event) => event.key === "Escape" && setMenu(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menu]);
+
+  const logout = async () => { setMenu(false); if (await confirmLogout()) onLogout(); };
 
   useEffect(() => {
     if (!modal) return;
@@ -306,10 +318,38 @@ export function StaffShell({ user, roleLabel, tabs, view, onView, onLogout, moda
             <NotificationBell />
             <span className="ad-avatar">{displayName.charAt(0).toUpperCase()}</span>
             <div><strong>{displayName}</strong><small>{isNumber && rawName ? `${roleLabel} · ID ${rawName}` : roleLabel}</small></div>
-            <button type="button" className="ad-logout" onClick={async () => { if (await confirmLogout()) onLogout(); }}>Log out</button>
+            <button type="button" className="ad-logout" onClick={logout}>Log out</button>
+            <button type="button" className={`ad-burger${menu ? " open" : ""}`} onClick={() => setMenu((open) => !open)}
+              aria-expanded={menu} aria-controls="ad-menu" aria-label={menu ? "Close menu" : `Open menu, now on ${current.label}`}>
+              <span aria-hidden="true"><i /><i /><i /></span>
+              {pending > 0 && !menu && <b className="ad-burger-dot" aria-hidden="true" />}
+            </button>
           </div>
         </div>
+
+        {menu && (
+          <>
+            <div className="ad-menu-shade" onClick={() => setMenu(false)} aria-hidden="true" />
+            <div className="ad-menu" id="ad-menu" role="dialog" aria-label="Menu">
+              <p className="ad-menu-who">
+                <span className="ad-avatar">{displayName.charAt(0).toUpperCase()}</span>
+                <span><strong>{displayName}</strong><small>{isNumber && rawName ? `${roleLabel} · ID ${rawName}` : roleLabel}</small></span>
+              </p>
+              <nav aria-label="Dashboard sections">
+                {tabs.map((tab) => (
+                  <button key={tab.key} type="button" aria-current={view === tab.key ? "page" : undefined}
+                    onClick={() => { setMenu(false); onView(tab.key); }}>
+                    <Icon name={tab.icon} /><span>{tab.label}</span>
+                    {tab.badge > 0 && <b className="ad-tab-badge" aria-label={`${tab.badge} pending`}>{tab.badge}</b>}
+                  </button>
+                ))}
+              </nav>
+              <button type="button" className="ad-menu-out" onClick={logout}>Log out</button>
+            </div>
+          </>
+        )}
       </header>
+      <p className="ad-here" aria-hidden="true">{current.label}</p>
 
       <main className="ad-wrap ad-main">
         {notice && <p className="ad-notice" role="alert">{notice}</p>}
@@ -967,6 +1007,41 @@ body { margin: 0; }
   .ad-tabs { order:3; width:100%; grid-template-columns:repeat(var(--n, 3), 1fr); }
   .ad-tabs i { width:calc((100% - 8px) / var(--n, 3)); }
 }
+.ad-burger, .ad-here, .ad-menu, .ad-menu-shade { display:none; }
+@media (max-width:700px) {
+  .ad-stage { min-width:0; overflow:hidden; }
+  .ad-stage-name { overflow-wrap:anywhere; }
+  .ad-nav-row, .ad-nav-row.many { min-height:64px; flex-wrap:nowrap; padding:8px 0; gap:10px; }
+  .ad-nav-row .ad-tabs { display:none; }
+  .ad-nav-row .ad-logo { min-width:0; }
+  .ad-logo img { width:40px; height:40px; }
+  .ad-logo > span { padding-left:10px; }
+  .ad-logo strong { font-size:1.05rem; }
+  .ad .ad-logo small { font-size:.7rem; }
+  .ad-user { gap:8px; }
+  .ad-user .ad-logout, .ad-user > div:not(.nb), .ad-user > .ad-avatar { display:none; }
+  .ad-burger { position:relative; display:grid; place-items:center; width:44px; height:44px; padding:0; border:1px solid var(--line); border-radius:50%; background:#fff; cursor:pointer; }
+  .ad-burger span { display:grid; gap:4px; width:18px; }
+  .ad-burger i { display:block; height:2px; border-radius:2px; background:var(--navy); transition:transform .25s, opacity .2s; }
+  .ad-burger.open i:nth-child(1) { transform:translateY(6px) rotate(45deg); }
+  .ad-burger.open i:nth-child(2) { opacity:0; }
+  .ad-burger.open i:nth-child(3) { transform:translateY(-6px) rotate(-45deg); }
+  .ad-burger-dot { position:absolute; top:7px; right:7px; width:10px; height:10px; border-radius:50%; background:#e8a400; border:2px solid #fff; }
+  .ad-here { display:block; margin:0; padding:8px 16px; background:#f4f8fd; border-bottom:1px solid var(--line); color:var(--muted); font-size:.74rem; font-weight:600; letter-spacing:.06em; text-transform:uppercase; }
+  .ad-menu-shade { display:block; position:fixed; inset:0; top:64px; z-index:19; background:rgba(12,45,87,.45); }
+  .ad-menu { display:block; position:absolute; left:0; right:0; top:100%; z-index:21; max-height:calc(100dvh - 64px); overflow-y:auto; padding:8px 12px 14px; background:#fff; border-bottom:1px solid var(--line); box-shadow:0 18px 30px rgba(12,45,87,.18); animation:ad-drop .2s ease-out; }
+  .ad-menu-who { display:flex; align-items:center; gap:12px; margin:0 0 6px; padding:10px 8px 12px; border-bottom:1px solid var(--line); }
+  .ad-menu-who span:last-child { display:flex; flex-direction:column; line-height:1.35; min-width:0; }
+  .ad-menu-who strong { color:var(--navy); font-size:.95rem; overflow-wrap:anywhere; }
+  .ad-menu-who small { color:var(--muted); font-size:.78rem; }
+  .ad-menu nav { display:grid; gap:4px; }
+  .ad .ad-menu nav button { display:flex; align-items:center; gap:12px; min-height:48px; padding:0 14px; border:0; border-radius:12px; background:none; color:var(--navy); font-size:.95rem; font-weight:600; text-align:left; }
+  .ad .ad-menu nav button svg { width:20px; height:20px; flex:none; }
+  .ad .ad-menu nav button span { flex:1; }
+  .ad .ad-menu nav button[aria-current] { background:var(--blue); color:#fff; }
+  .ad .ad-menu-out { width:100%; min-height:48px; margin-top:10px; border:1px solid #efb2a8; border-radius:12px; background:#fff; color:#b3261e; font-size:.95rem; font-weight:600; }
+}
+@keyframes ad-drop { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:none; } }
 @media (max-width:1000px) {
   .ad-flow, .ad-flow.plain { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; }
   .ad-stage::after { display:none; }
