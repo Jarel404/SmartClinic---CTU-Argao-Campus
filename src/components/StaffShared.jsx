@@ -286,7 +286,7 @@ export function StaffShell({ user, roleLabel, tabs, view, onView, onLogout, moda
       <style>{css}</style>
 
       <header className="ad-nav">
-        <div className="ad-wrap ad-nav-row">
+        <div className={`ad-wrap ad-nav-row${tabs.length >= 7 ? " many" : ""}`}>
           <button type="button" className="ad-logo" onClick={() => onView(tabs[0].key)}>
             <img src={headerLogo} alt="" />
             <span><strong>Smart<em>Clinic</em></strong><small>Kahimsug Clinic</small></span>
@@ -952,6 +952,11 @@ body { margin: 0; }
 @keyframes ad-float { 50% { transform:translateY(-6px); } }
 @keyframes ad-shake { 25% { transform:translateX(-6px); } 75% { transform:translateX(6px); } }
 
+/* Seven or more tabs need the full width, so the tabs drop to their own row sooner. */
+@media (max-width:1560px) {
+  .ad-nav-row.many { flex-wrap:wrap; padding:10px 0; }
+  .ad-nav-row.many .ad-tabs { order:3; width:100%; grid-template-columns:repeat(var(--n, 3), 1fr); }
+}
 @media (max-width:1240px) {
   .ad-nav-row { flex-wrap:wrap; padding:10px 0; }
   .ad-tabs { order:3; width:100%; grid-template-columns:repeat(var(--n, 3), 1fr); }
