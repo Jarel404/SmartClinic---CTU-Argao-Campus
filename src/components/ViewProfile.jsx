@@ -381,6 +381,8 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
     if (!result || result.ok === false) {
       return { ok: false, message: result?.message || "Could not send the code" };
     }
+    // The server says whether the email really changed. If it did not, there is no code to type.
+    if (result.data?.changed === false) return { ok: true, unchanged: true };
     setCode("");
     setCodeError("");
     setDialog({ type: "email", demoOtp: result.data?.demoOtp });
@@ -424,8 +426,11 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
     // Only a changed email needs a code. Saving with the same email never asks for one.
     if (draft.email.trim().toLowerCase() !== saved.email.trim().toLowerCase()) {
       const sent = await sendEmailCode();
-      if (!sent.ok) notify(sent.message, true);
-      return;
+      if (!sent.ok) {
+        notify(sent.message, true);
+        return;
+      }
+      if (!sent.unchanged) return; // the box for the code is open now
     }
     confirmAction({
       title: "Save your profile?",

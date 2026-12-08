@@ -81,6 +81,9 @@ def get_profile(user: dict) -> dict:
             "phone": user["phone"], "email": user["email"],
         }
     profile["idNumber"] = user["idNumber"]
+    # The account email is the one the person registered with and confirmed. The copy saved on the
+    # profile row can be empty or old, so it never overrides it.
+    profile["email"] = user["email"]
     profile.setdefault("role", "user")
     return profile
 

@@ -342,13 +342,17 @@ async def reset_password(identifier: str, reset_token: str, password: str) -> di
 # ---------------------------------------------------------------------------
 
 
-async def request_email_change(user: dict, email_value: str) -> dict[str, str]:
-    """Sends a 6-digit code to the NEW address. The account email stays the same until it is entered."""
+async def request_email_change(user: dict, email_value: str) -> dict[str, object]:
+    """Sends a 6-digit code to the NEW address. The account email stays the same until it is entered.
+
+    If the address is already the account's email nothing changes, so no code is sent
+    and the answer says changed = False (the profile can then simply be saved).
+    """
     email = _clean_email(email_value)
     if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
         raise HTTPException(status_code=400, detail="Enter a valid email address.")
     if email == _clean_email(str(user["email"])):
-        raise HTTPException(status_code=400, detail="That is already your email address.")
+        return {"changed": False, "message": "That is already your email address.", "sentTo": email}
     if account_repository.get_account_by_email(email):
         raise HTTPException(status_code=409, detail="That email is already in use.")
 
@@ -384,7 +388,11 @@ async def request_email_change(user: dict, email_value: str) -> dict[str, str]:
         "If you did not ask for this, ignore this email. Nothing will change.\n\n"
         "SmartClinic - CTU Argao Clinic",
     )
-    reply: dict[str, str] = {"message": "A code was sent to the new email address.", "sentTo": email}
+    reply: dict[str, object] = {
+        "changed": True,
+        "message": "A code was sent to the new email address.",
+        "sentTo": email,
+    }
     if DEMO_OTP:
         reply["demoOtp"] = otp
     return reply

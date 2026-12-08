@@ -69,6 +69,19 @@ def test_saving_the_profile_with_the_same_email_needs_no_code(monkeypatch):
     assert client.patch("/api/me/profile", json=body, headers=patient).status_code == 200
 
 
+def test_profile_always_shows_the_account_email_even_if_the_saved_copy_is_blank(monkeypatch):
+    from app.repositories import clinic_repository
+
+    _no_demo_code(monkeypatch)
+    client = TestClient(app)
+    patient = _patient(client)
+    clinic_repository.upsert_profile("CTU-2026-0001", {
+        "fullName": "Demo Patient", "patientType": "Student", "phone": "09123456789", "email": "",
+    })
+
+    assert client.get("/api/me/profile", headers=patient).json()["email"] == "patient@smartclinic.local"
+
+
 def test_code_must_match_the_address_it_was_sent_to(monkeypatch):
     outbox = _no_demo_code(monkeypatch)
     client = TestClient(app)
@@ -105,7 +118,8 @@ def test_request_rules(monkeypatch):
     ask = lambda email: client.post("/api/me/email/code", json={"email": email}, headers=patient)  # noqa: E731
 
     assert ask("not-an-email").status_code == 400
-    assert ask("patient@smartclinic.local").status_code == 400      # already your email
+    same = ask("Patient@SmartClinic.local")                         # already your email: no code, no change
+    assert same.status_code == 200 and same.json()["changed"] is False
     assert ask("admin@smartclinic.local").status_code == 409        # belongs to another account
     assert outbox == []
 
