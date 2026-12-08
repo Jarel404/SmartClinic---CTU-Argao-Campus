@@ -74,15 +74,17 @@ export default function LandingPage({ onBook, onLogin }) {
             <small>Kahimsug Clinic</small>
           </span>
         </a>
-          <button type="button" className="menu-btn" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
-            {menuOpen ? "Close" : "Menu"}
-          </button>
           <nav className={menuOpen ? "links open" : "links"}>
             {NAV.map(([label, id]) => (
               <a key={id} href={`#${id}`} onClick={() => setMenuOpen(false)}>{label}</a>
             ))}
-            <button type="button" className="nav-login" onClick={onLogin}>Log in</button>
           </nav>
+          <div className="nav-tools">
+            <button type="button" className="nav-login" onClick={onLogin}>Log in</button>
+          </div>
+          <button type="button" className={`menu-btn${menuOpen ? " open" : ""}`} aria-expanded={menuOpen} aria-label={menuOpen ? "Close menu" : "Open menu"} onClick={() => setMenuOpen(!menuOpen)}>
+            <span aria-hidden="true"><i /><i /><i /></span>
+          </button>
         </div>
       </header>
 
@@ -150,6 +152,16 @@ body { margin: 0; }
 .lp .links a { color: var(--navy); font-weight: 500; text-decoration: none; }
 .lp .links a:hover { color: var(--blue-text); text-decoration: underline; }
 .lp .menu-btn { display: none; padding: 6px 14px; background: #fff; border: 1px solid var(--line); border-radius: 8px; color: var(--navy); }
+.lp .nav-row { position: relative; }
+.lp .links { margin-left: auto; margin-right: 28px; }
+.lp .nav-tools { display: flex; align-items: center; gap: 14px; }
+.lp .menu-btn span { display: grid; gap: 4px; width: 18px; }
+.lp .menu-btn i { display: block; height: 2px; border-radius: 2px; background: var(--navy); transition: transform .25s, opacity .2s; }
+.lp .menu-btn.open i:nth-child(1) { transform: translateY(6px) rotate(45deg); }
+.lp .menu-btn.open i:nth-child(2) { opacity: 0; }
+.lp .menu-btn.open i:nth-child(3) { transform: translateY(-6px) rotate(-45deg); }
+@keyframes lp-drop { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+
 
 .lp .hero { background: var(--mist); padding-block: 48px; }
 .lp .hero-grid { display: grid; grid-template-columns: minmax(0, 480px) minmax(0, 1fr); gap: 40px; align-items: center; }
@@ -205,13 +217,33 @@ body { margin: 0; }
 .lp .copy { margin-top: 28px; padding-top: 16px; border-top: 1px solid #ffffff33; font-size: .82rem; }
 
 @media (max-width: 800px) {
-  .lp .menu-btn { display: block; }
-  .lp .links { display: none; width: 100%; flex-direction: column; gap: 12px; padding-block: 10px 16px; }
-  .lp .links.open { display: flex; }
+  .lp .wrap { width: calc(100% - 32px); }
+  .lp .nav-row { flex-wrap: wrap; min-height: 64px; padding-block: 8px; gap: 10px; }
+  .lp .logo { flex: 1 1 auto; min-width: 0; gap: 8px; }
+  .lp .logo img { height: 42px; }
+  .lp .logo-text { padding-left: 10px; min-width: 0; }
+  .lp .logo-text strong { font-size: 1.1rem; }
+  .lp .logo .logo-text small { font-size: .7rem; }
+  .lp .nav-tools { gap: 8px; }
+  .lp .menu-btn { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; }
+  .lp .links { order: 5; display: none; width: 100%; height: auto; margin: 0; flex-direction: column; align-items: stretch; gap: 2px; padding-block: 6px 12px; border-top: 1px solid var(--line); }
+  .lp .links.open { display: flex; animation: lp-drop .2s ease-out; }
+  .lp .links a { height: 48px; line-height: 48px; padding: 0 12px; border-radius: 10px; font-size: .98rem; }
+  .lp .links a:active { background: #eef6ff; }
+  .lp .nav-login { min-height: 44px; }
   .lp .hero-grid { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .lp .carousel { max-width: 520px; justify-self: center; }
   .lp .tabs { grid-template-columns: repeat(2, 1fr); }
   .lp .facts, .lp .reqs { grid-template-columns: 1fr; }
+}
+@media (max-width: 400px) {
+  .lp .nav-row { gap: 6px; }
+  .lp .nav-tools { gap: 6px; }
+  .lp .logo { gap: 6px; }
+  .lp .logo img { height: 38px; }
+  .lp .logo-text { padding-left: 8px; }
+  .lp .logo-text strong { font-size: 1rem; }
+  .lp .logo .logo-text small { font-size: .64rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
