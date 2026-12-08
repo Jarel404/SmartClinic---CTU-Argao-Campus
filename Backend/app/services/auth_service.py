@@ -335,3 +335,90 @@ async def reset_password(identifier: str, reset_token: str, password: str) -> di
         "SmartClinic - CTU Argao Clinic",
     )
     return {"message": "Password updated."}
+
+
+# ---------------------------------------------------------------------------
+# Changing the email on a patient profile
+# ---------------------------------------------------------------------------
+
+
+async def request_email_change(user: dict, email_value: str) -> dict[str, str]:
+    """Sends a 6-digit code to the NEW address. The account email stays the same until it is entered."""
+    email = _clean_email(email_value)
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise HTTPException(status_code=400, detail="Enter a valid email address.")
+    if email == _clean_email(str(user["email"])):
+        raise HTTPException(status_code=400, detail="That is already your email address.")
+    if account_repository.get_account_by_email(email):
+        raise HTTPException(status_code=409, detail="That email is already in use.")
+
+    id_number = str(user["idNumber"])
+    now = time.time()
+    throttle_key = ("emailcode:" + id_number.lower())[:40]
+    locked_until = session_repository.get_login_lock(throttle_key, _utc(now))
+    if locked_until:
+        raise _locked(locked_until, now, "code requests")
+
+    pending = session_repository.get_email_change(id_number)
+    if pending and now - (_epoch(pending["expires_at"]) - RESET_WINDOW) < RESET_RESEND_GAP:
+        raise HTTPException(
+            status_code=429,
+            detail="Please wait a minute before asking for another code.",
+            headers={"Retry-After": str(RESET_RESEND_GAP)},
+        )
+
+    session_repository.record_login_failure(
+        throttle_key, _utc(now), _utc(now - RESET_REQUEST_WINDOW),
+        RESET_REQUEST_LIMIT, _utc(now + RESET_REQUEST_WINDOW),
+    )
+    otp = DEMO_OTP or str(secrets.randbelow(900_000) + 100_000)
+    session_repository.save_email_change(
+        id_number, email, _sha256(otp), _utc(now + RESET_WINDOW), _utc(now)
+    )
+    await mailer.send_email(
+        email,
+        "Confirm your new SmartClinic email",
+        f"Hello {user.get('fullName') or ''},\n\n"
+        f"Your verification code is {otp}. It expires in 10 minutes.\n"
+        "Enter it on your SmartClinic profile to confirm this email address.\n"
+        "If you did not ask for this, ignore this email. Nothing will change.\n\n"
+        "SmartClinic - CTU Argao Clinic",
+    )
+    reply: dict[str, str] = {"message": "A code was sent to the new email address.", "sentTo": email}
+    if DEMO_OTP:
+        reply["demoOtp"] = otp
+    return reply
+
+
+async def confirm_email_change(user: dict, email_value: str, code: str) -> dict[str, str]:
+    """Checks the code and only then saves the new email on the account."""
+    email = _clean_email(email_value)
+    id_number = str(user["idNumber"])
+    pending = session_repository.get_email_change(id_number)
+    if not pending or _utc(time.time()) > pending["expires_at"] or pending["new_email"] != email:
+        raise HTTPException(status_code=400, detail="Code expired. Request a new one.")
+
+    if pending["attempts"] >= MAX_CODE_ATTEMPTS:
+        session_repository.delete_email_change(id_number)
+        raise HTTPException(status_code=400, detail="Too many incorrect codes. Request a new one.")
+    if not hmac.compare_digest(_sha256(code.strip()), pending["otp_hash"]):
+        session_repository.add_email_change_attempt(id_number)
+        left = MAX_CODE_ATTEMPTS - pending["attempts"] - 1
+        if left <= 0:
+            session_repository.delete_email_change(id_number)
+            raise HTTPException(status_code=400, detail="Too many incorrect codes. Request a new one.")
+        raise HTTPException(status_code=400, detail=f"Incorrect code. {left} attempt(s) left.")
+
+    session_repository.delete_email_change(id_number)
+    old_email = str(user["email"])
+    # The database refuses an address that someone else registered in the meantime (409).
+    account_repository.update_profile(id_number, str(user["fullName"]), email, str(user["phone"]))
+    await mailer.send_email(
+        old_email,
+        "Your SmartClinic email was changed",
+        f"Hello {user.get('fullName') or ''},\n\n"
+        f"The email of your SmartClinic account was just changed to {email}.\n"
+        "If this was not you, ask the clinic staff for help right away.\n\n"
+        "SmartClinic - CTU Argao Clinic",
+    )
+    return {"message": "Email updated.", "email": email}

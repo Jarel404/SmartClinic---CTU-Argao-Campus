@@ -296,7 +296,7 @@ def test_patient_profile_requires_login_and_can_be_updated():
         headers=headers,
         json={
             "fullName": "Demo Patient Updated",
-            "email": "patient.updated@smartclinic.local",
+            "email": "patient@smartclinic.local",
             "phone": "09999999999",
             "patientType": "Student",
             "sex": "Female",
@@ -316,5 +316,5 @@ def test_patient_profile_requires_login_and_can_be_updated():
     assert updated.status_code == 200
     profile = client.get("/api/me/profile", headers=headers).json()
     assert profile["fullName"] == "Demo Patient Updated"
-    assert profile["email"] == "patient.updated@smartclinic.local"
+    assert profile["email"] == "patient@smartclinic.local"
     assert profile["course"] == "BSIT"

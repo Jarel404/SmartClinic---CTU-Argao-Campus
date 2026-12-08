@@ -4,6 +4,8 @@ from app.api.auth import require_session, require_staff
 from app.models.clinic import (
     BookingCheckIn,
     ConsultationIn,
+    EmailCodeRequest,
+    EmailConfirmRequest,
     PhotoUpdate,
     ProfileUpdate,
     StageChange,
@@ -11,7 +13,7 @@ from app.models.clinic import (
     VisitUpdate,
     VitalsIn,
 )
-from app.services import clinic_service
+from app.services import auth_service, clinic_service
 from app.services.auth_service import AuthenticatedSession
 
 router = APIRouter()
@@ -138,3 +140,23 @@ def save_my_photo(
 ) -> dict:
     """Set or remove only the profile picture (the rest of the profile is left alone)."""
     return {"profile": clinic_service.update_photo(user, request.photoUrl)}
+
+
+@router.post("/me/email/code")
+async def send_email_code(
+    request: EmailCodeRequest = Body(...),
+    user: dict = Depends(_patient_only),
+) -> dict:
+    """Step 1 of an email change: send a code to the new address."""
+    return await auth_service.request_email_change(user, request.email)
+
+
+@router.post("/me/email/confirm")
+async def confirm_email(
+    request: EmailConfirmRequest = Body(...),
+    user: dict = Depends(_patient_only),
+) -> dict:
+    """Step 2: the right code saves the new email on the account and on the profile."""
+    result = await auth_service.confirm_email_change(user, request.email, request.code)
+    clinic_service.sync_profile_email(user, result["email"])
+    return result

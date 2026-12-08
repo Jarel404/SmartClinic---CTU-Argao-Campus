@@ -187,6 +187,88 @@ def delete_reset(id_number: str) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Email-change codes (sent to the NEW address)
+# ---------------------------------------------------------------------------
+
+
+def save_email_change(
+    id_number: str, new_email: str, otp_hash: str, expires_at: datetime, now: datetime
+) -> None:
+    """Stores a new code. A person has one email change in progress at a time."""
+    with closing(get_connection()) as connection:
+        with connection:
+            cursor = connection.cursor()
+            cursor.execute("DELETE FROM dbo.email_changes WHERE expires_at <= ?", now)
+            cursor.execute(
+                """
+                DELETE FROM dbo.email_changes
+                WHERE account_id IN (SELECT account_id FROM dbo.accounts WHERE LOWER(id_number) = LOWER(?))
+                """,
+                id_number.strip(),
+            )
+            cursor.execute(
+                """
+                INSERT INTO dbo.email_changes (account_id, new_email, otp_hash, expires_at)
+                SELECT account_id, ?, ?, ? FROM dbo.accounts WHERE LOWER(id_number) = LOWER(?)
+                """,
+                new_email,
+                otp_hash,
+                expires_at,
+                id_number.strip(),
+            )
+
+
+def get_email_change(id_number: str) -> dict | None:
+    with closing(get_connection()) as connection:
+        cursor = connection.cursor()
+        cursor.execute(
+            """
+            SELECT e.new_email, e.otp_hash, e.attempts, e.expires_at
+            FROM dbo.email_changes e
+            JOIN dbo.accounts a ON a.account_id = e.account_id
+            WHERE LOWER(a.id_number) = LOWER(?)
+            """,
+            id_number.strip(),
+        )
+        row = cursor.fetchone()
+        if not row:
+            return None
+        expires_at = row[3]
+        if isinstance(expires_at, str):
+            expires_at = datetime.fromisoformat(expires_at)
+        return {
+            "new_email": row[0].strip().lower(),
+            "otp_hash": row[1].strip(),
+            "attempts": row[2],
+            "expires_at": expires_at,
+        }
+
+
+def add_email_change_attempt(id_number: str) -> None:
+    with closing(get_connection()) as connection:
+        with connection:
+            connection.cursor().execute(
+                """
+                UPDATE dbo.email_changes SET attempts = attempts + 1
+                WHERE account_id IN (SELECT account_id FROM dbo.accounts WHERE LOWER(id_number) = LOWER(?))
+                """,
+                id_number.strip(),
+            )
+
+
+def delete_email_change(id_number: str) -> None:
+    with closing(get_connection()) as connection:
+        with connection:
+            connection.cursor().execute(
+                """
+                DELETE FROM dbo.email_changes
+                WHERE account_id IN (SELECT account_id FROM dbo.accounts WHERE LOWER(id_number) = LOWER(?))
+                """,
+                id_number.strip(),
+            )
+
+
+# ---------------------------------------------------------------------------
 # Wrong-password lockout
 # ---------------------------------------------------------------------------
 

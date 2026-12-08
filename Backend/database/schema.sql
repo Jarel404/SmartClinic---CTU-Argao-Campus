@@ -332,6 +332,21 @@ BEGIN
 END
 GO
 
+/* A patient who changes their email gets a code at the NEW address. The new address is only
+   saved to the account after the code is entered. One change in progress per account. */
+IF OBJECT_ID(N'dbo.email_changes', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.email_changes (
+        account_id  INT NOT NULL CONSTRAINT PK_email_changes PRIMARY KEY
+            CONSTRAINT FK_email_changes_account REFERENCES dbo.accounts (account_id) ON DELETE CASCADE,
+        new_email   NVARCHAR(254) NOT NULL,
+        otp_hash    CHAR(64) NOT NULL,
+        attempts    INT NOT NULL CONSTRAINT DF_email_changes_attempts DEFAULT (0),
+        expires_at  DATETIME2(3) NOT NULL
+    );
+END
+GO
+
 /* ---------------------------------------------------------------------------
    Part 7: physical examination schedule (posted by the secretary, read by students)
    --------------------------------------------------------------------------- */

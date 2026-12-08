@@ -228,7 +228,7 @@ function Field({ field, value, editing, error, onChange, extra }) {
   );
 }
 
-export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, onSavePhoto, onChangePassword, onBook, accessToken }) {
+export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, onSavePhoto, onRequestEmailCode, onConfirmEmailCode, onChangePassword, onBook, accessToken }) {
   const results = useMyVisits(accessToken);
   const [view, setView] = useState("profile"); // "profile" or "results"
   const jumpTo = useRef(""); // section to scroll to after leaving My Results
@@ -238,6 +238,8 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
   const [errors, setErrors] = useState({});
   const [dialog, setDialog] = useState(null); // { type, ... }
   const [code, setCode] = useState("");
+  const [codeError, setCodeError] = useState("");
+  const [codeBusy, setCodeBusy] = useState(false);
   const [toast, setToast] = useState(null);
   const [active, setActive] = useState("personal");
   const [flipped, setFlipped] = useState(false);
@@ -370,7 +372,45 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
     notify("Profile saved");
   };
 
-  const save = (event) => {
+  // Sends the code to the new address and shows the box to type it in.
+  // Returns { ok, message } so the caller can show a problem where the person is looking.
+  const sendEmailCode = async () => {
+    setCodeBusy(true);
+    const result = await onRequestEmailCode?.(draft.email.trim());
+    setCodeBusy(false);
+    if (!result || result.ok === false) {
+      return { ok: false, message: result?.message || "Could not send the code" };
+    }
+    setCode("");
+    setCodeError("");
+    setDialog({ type: "email", demoOtp: result.data?.demoOtp });
+    return { ok: true };
+  };
+
+  const resendEmailCode = async () => {
+    const result = await sendEmailCode();
+    if (result.ok) notify("A new code was sent");
+    else setCodeError(result.message);
+  };
+
+  // Checks the code. Only a correct code saves the new email, then the rest of the profile is saved.
+  const confirmEmail = async () => {
+    if (code.length !== 6 || codeBusy) return;
+    setCodeBusy(true);
+    const result = await onConfirmEmailCode?.(draft.email.trim(), code);
+    setCodeBusy(false);
+    if (!result || result.ok === false) {
+      setCodeError(result?.message || "Could not confirm the email");
+      return;
+    }
+    // The account now has the new email, so a later save does not ask for a code again.
+    setSaved((previous) => ({ ...previous, email: draft.email.trim() }));
+    setCodeError("");
+    setDialog(null);
+    await finishSave();
+  };
+
+  const save = async (event) => {
     event.preventDefault();
     const found = validate(draft);
     setErrors(found);
@@ -381,9 +421,10 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
       return;
     }
     setToast(null);
-    if (draft.email.trim() !== saved.email.trim()) {
-      setCode("");
-      setDialog({ type: "email" });
+    // Only a changed email needs a code. Saving with the same email never asks for one.
+    if (draft.email.trim().toLowerCase() !== saved.email.trim().toLowerCase()) {
+      const sent = await sendEmailCode();
+      if (!sent.ok) notify(sent.message, true);
       return;
     }
     confirmAction({
@@ -642,8 +683,6 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
               </div>
             </section>
 
-            <p className="vp-note">No database yet: your changes clear when you log out or refresh.</p>
-
             {editing && (
               <div className="vp-savebar">
                 <p><strong>Editing your profile</strong><small>{dirty ? "You have unsaved changes" : "No changes yet"}</small></p>
@@ -661,7 +700,7 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
           <form className="vp-dialog" role="dialog" aria-modal="true" aria-labelledby="vp-dialog-title"
             onSubmit={(event) => {
               event.preventDefault();
-              if (dialog.type === "email") { if (code.length === 6) finishSave(); }
+              if (dialog.type === "email") confirmEmail();
               else if (dialog.type === "password") onChangePassword?.();
               else dialog.action();
             }}>
@@ -672,7 +711,7 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
             </h2>
             <p>
               {dialog.type === "email"
-                ? <>You are changing your email to <strong>{draft.email.trim()}</strong>.</>
+                ? <>We sent a 6-digit code to <strong>{draft.email.trim()}</strong>. It expires in 10 minutes.</>
                 : dialog.type === "password"
                   ? "You will be logged out, and a reset code will be sent to your registered email."
                   : "Your unsaved changes will be lost."}
@@ -680,17 +719,21 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
             {dialog.type === "email" && (
               <>
                 <input inputMode="numeric" maxLength={6} value={code} autoFocus placeholder="6-digit code"
-                  aria-label="6-digit code" onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
-                <small>Preview only: no code is sent yet. Type any 6 digits to continue.</small>
+                  aria-label="6-digit code" onChange={(e) => { setCode(e.target.value.replace(/\D/g, "")); setCodeError(""); }} />
+                {dialog.demoOtp && <small>Demo code: {dialog.demoOtp}</small>}
+                {codeError && <small className="vp-field-error" role="alert">{codeError}</small>}
+                <button type="button" className="vp-link" disabled={codeBusy} onClick={resendEmailCode}>
+                  Send the code again
+                </button>
               </>
             )}
             <div>
               <button type="button" className="vp-btn line" onClick={() => setDialog(null)}>
                 {dialog.type === "discard" ? "Keep editing" : "Cancel"}
               </button>
-              <button type="submit" className="vp-btn" disabled={dialog.type === "email" && code.length !== 6}
+              <button type="submit" className="vp-btn" disabled={dialog.type === "email" && (code.length !== 6 || codeBusy)}
                 autoFocus={dialog.type !== "email"}>
-                {dialog.type === "email" ? "Confirm" : dialog.type === "password" ? "Continue" : "Leave"}
+                {dialog.type === "email" ? (codeBusy ? "Checking..." : "Confirm") : dialog.type === "password" ? "Continue" : "Leave"}
               </button>
             </div>
           </form>
@@ -851,7 +894,6 @@ body { margin: 0; }
 .vp .vp-privacy .vp-icon { background:#fff; }
 .vp .vp-privacy h2 { font-size:.9rem; }
 .vp-privacy p { color:var(--muted); font-size:.78rem; }
-.vp .vp-note { color:var(--muted); font-size:.74rem; text-align:center; }
 
 .vp-savebar { position:sticky; bottom:12px; z-index:10; display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:12px 16px; border:1px solid var(--blue); border-radius:16px; background:#fff; box-shadow:0 12px 30px #0c2d5733; animation:vp-up .35s ease; }
 .vp-savebar p { flex:1; min-width:160px; display:flex; flex-direction:column; color:var(--navy); line-height:1.4; }
@@ -862,6 +904,7 @@ body { margin: 0; }
 .vp-dialog p { color:var(--muted); overflow-wrap:anywhere; }
 .vp-dialog input { text-align:center; letter-spacing:.3em; }
 .vp-dialog small { color:var(--muted); font-size:.74rem; }
+.vp-dialog .vp-field-error { color:#a02d22; }
 .vp-dialog > div { width:100%; display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:6px; }
 
 .vp-toast { position:fixed; left:50%; top:86px; z-index:110; width:max-content; max-width:calc(100% - 32px); display:flex; align-items:center; gap:10px; padding:11px 18px; border-radius:12px; background:var(--navy); color:#fff; font-size:.82rem; font-weight:600; box-shadow:0 12px 30px #0c2d5750; transform:translateX(-50%); animation:vp-toast .35s ease backwards; }

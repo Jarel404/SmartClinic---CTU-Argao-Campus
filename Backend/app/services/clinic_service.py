@@ -90,6 +90,13 @@ def update_profile(user: dict, profile: dict) -> dict:
     if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
         raise HTTPException(status_code=400, detail="Enter a valid email address.")
 
+    # A different email must first be confirmed with the code sent to it (see /me/email/code).
+    if email != str(user["email"]).strip().lower():
+        raise HTTPException(
+            status_code=400,
+            detail="Confirm your new email address with the code we sent before saving it.",
+        )
+
     account_repository.update_profile(
         user["idNumber"], str(profile["fullName"]).strip(), email, str(profile["phone"]).strip()
     )
@@ -98,6 +105,14 @@ def update_profile(user: dict, profile: dict) -> dict:
     profile["idNumber"] = user["idNumber"]
     profile.setdefault("role", "user")
     return profile
+
+
+def sync_profile_email(user: dict, email: str) -> None:
+    """After an email change is confirmed, the saved profile shows the new address too."""
+    profile = repo.get_profile(user["idNumber"])
+    if profile:
+        profile["email"] = email
+        repo.upsert_profile(user["idNumber"], profile)
 
 
 _PROFILE_DEFAULTS = {

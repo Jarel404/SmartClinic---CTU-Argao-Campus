@@ -233,6 +233,34 @@ export default function App() {
     }
   };
 
+  // Changing the email is two steps: a code is sent to the NEW address, then the code is entered.
+  const emailRequest = async (path, body) => {
+    if (!session?.accessToken) return { ok: false, message: "Please log in again." };
+    try {
+      const response = await fetch(`/api/me/email/${path}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${session.accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) return { ok: false, message: data?.message || "Could not change the email." };
+      return { ok: true, data };
+    } catch {
+      return { ok: false, message: "Could not reach the server. Please try again." };
+    }
+  };
+
+  const requestEmailCode = (email) => emailRequest("code", { email });
+
+  const confirmEmailCode = async (email, code) => {
+    const result = await emailRequest("confirm", { email, code });
+    if (result.ok) setPatient((current) => ({ ...current, email: result.data.email }));
+    return result;
+  };
+
   // Changes only the profile picture, so a long or invalid field elsewhere cannot block it.
   const savePatientPhoto = async (photoUrl) => {
     if (!session?.accessToken) return { ok: false, message: "Please log in again." };
@@ -341,6 +369,8 @@ export default function App() {
           onLogout={logout}
           onSaveProfile={savePatientProfile}
           onSavePhoto={savePatientPhoto}
+          onRequestEmailCode={requestEmailCode}
+          onConfirmEmailCode={confirmEmailCode}
           accessToken={session?.accessToken}
           onBook={startBooking}
           onChangePassword={() => {

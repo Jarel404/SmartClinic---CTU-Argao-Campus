@@ -77,6 +77,15 @@ class PhotoUpdate(BaseModel):
         return value
 
 
+class EmailCodeRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=254)
+
+
+class EmailConfirmRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=254)
+    code: str = Field(..., pattern=r"^\d{6}$")
+
+
 class VitalsIn(BaseModel):
     bloodPressure: Optional[str] = Field(default="", max_length=10)
     temperature: Optional[str] = Field(default="", max_length=10)

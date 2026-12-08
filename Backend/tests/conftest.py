@@ -363,6 +363,23 @@ def fake_database(monkeypatch):
     def delete_reset(id_number):
         resets.pop(id_number.strip().casefold(), None)
 
+    email_changes: dict[str, dict] = {}
+
+    def save_email_change(id_number, new_email, otp_hash, expires_at, now):
+        email_changes[id_number.strip().casefold()] = {
+            "new_email": new_email, "otp_hash": otp_hash, "attempts": 0, "expires_at": expires_at,
+        }
+
+    def get_email_change(id_number):
+        found = email_changes.get(id_number.strip().casefold())
+        return dict(found) if found else None
+
+    def add_email_change_attempt(id_number):
+        email_changes[id_number.strip().casefold()]["attempts"] += 1
+
+    def delete_email_change(id_number):
+        email_changes.pop(id_number.strip().casefold(), None)
+
     throttle: dict[str, dict] = {}
 
     def get_login_lock(id_key, now):
@@ -387,6 +404,8 @@ def fake_database(monkeypatch):
         "save_reset_code": save_reset_code, "get_reset": get_reset,
         "add_failed_attempt": add_failed_attempt, "mark_verified": mark_verified,
         "delete_reset": delete_reset,
+        "save_email_change": save_email_change, "get_email_change": get_email_change,
+        "add_email_change_attempt": add_email_change_attempt, "delete_email_change": delete_email_change,
     }.items():
         monkeypatch.setattr(session_repository, name, function)
 
