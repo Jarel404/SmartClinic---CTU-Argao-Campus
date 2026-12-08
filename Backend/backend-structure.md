@@ -11,7 +11,7 @@ python -m app
 Port `3001` matches the `/api` proxy in the Vite configuration. Set
 `RESEND_API_KEY` in `.env` to enable password-reset email delivery. Accounts and
 bookings are stored in SQL Server (run `database/schema.sql` in SSMS, then
-`python -m app.seed`).
+create the first staff login with `python -m app.create_account`).
 
 ## Backend hierarchy
 
@@ -70,10 +70,11 @@ Backend/
 - `app/models/`: Pydantic request models and shared enums.
 - `app/repositories/`: SQL Server queries for accounts, bookings, and the clinic queue (patients, visits, vitals, consultations).
 - `app/services/clinic_service.py`: queue rules, who may move a patient, and check-in from bookings.
-- `app/seed.py`: creates the demo accounts (`python -m app.seed`).
+- `app/create_account.py`: creates a staff login from the command line.
 - `app/services/`: booking availability rules, booking creation, password-reset
   flows, password hashing, and email delivery.
 - `database/schema.sql`: creates the SmartClinic database and tables.
+- `database/remove_demo_accounts.sql`: one-time cleanup that deletes the old demo accounts.
 - `tests/`: API tests. They use in-memory fakes (see `tests/conftest.py`), so no database is needed. Install `requirements-dev.txt` and run `pytest`.
 
 ## API endpoints

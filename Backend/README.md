@@ -7,27 +7,24 @@ Accounts and bookings are stored in SQL Server. Do this once on your computer:
 
 1. Open `Backend/database/schema.sql` in SSMS, connect to your server (for example `(localdb)\MSSQLLocalDB`), and press **F5**.
 2. Copy `Backend/.env.example` to `Backend/.env` and set `DB_CONNECTION_STRING` to **your own** server name.
-3. From the `Backend` folder, install the packages and create the demo accounts:
+3. From the `Backend` folder, install the packages and start the backend:
 
 ```powershell
 python -m pip install -r requirements.txt
-python -m app.seed
 python -m app
 ```
 
-## Demo login accounts
+## Login accounts
 
-`python -m app.seed` creates these practice accounts. It only adds the ones that are missing.
+There are no built-in demo accounts. Patients register on the sign-up page. Create the first staff login with:
 
-| Account | ID number | Password |
-| --- | --- | --- |
-| Patient | `CTU-2026-0001` | `Patient123!` |
-| Admin | `SC-ADMIN-001` | `Staff123!` |
-| Secretary | `SC-SECRETARY-001` | `Staff123!` |
-| Nurse | `SC-NURSE-001` | `Staff123!` |
-| Doctor | `SC-DOCTOR-001` | `Staff123!` |
+```powershell
+python -m app.create_account --id-number SC-ADMIN-001 --name "Your Name" --email you@example.com --phone 09XXXXXXXXX --role admin
+```
 
-Use the corresponding staff role on the login screen for staff accounts. Login sessions and password-reset codes are saved in SQL Server as hashes (tables `user_sessions` and `password_resets`), so a backend restart does not log anyone out. **If you update from an older copy, run `database/schema.sql` in SSMS again** (it is safe to re-run) so these two tables exist.
+Further staff logins can be added from the admin dashboard. Login sessions and password-reset codes are saved in SQL Server as hashes (tables `user_sessions` and `password_resets`), so a backend restart does not log anyone out. **If you update from an older copy, run `database/schema.sql` in SSMS again** (it is safe to re-run) so these two tables exist.
+
+If your database still has the old demo accounts, run `database/remove_demo_accounts.sql` in SSMS to remove them.
 
 ## Password reset
 

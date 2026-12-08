@@ -1,20 +1,17 @@
 # SmartClinic---CTU-Argao-Campus
 SmartClinic is a centralized digital system that helps university clinics manage consultations, appointments, medical records, medicine inventory, and follow-ups in one place, reducing waiting times and replacing manual paperwork.
 
-## Demo login accounts (development only)
+## Creating logins
 
-Accounts, login sessions and reset codes are stored in SQL Server. Run `python -m app.seed` inside `Backend` to
-create these demo accounts. **Do not seed them, or delete them, on a public deployment.**
+There are no built-in demo accounts. Patients register on the sign-up page. Create the first staff login from the
+`Backend` folder, then add further staff from the admin dashboard:
 
-| Account | ID number | Password |
-| --- | --- | --- |
-| Patient | `CTU-2026-0001` | `Patient123!` |
-| Admin | `SC-ADMIN-001` | `Staff123!` |
-| Secretary | `SC-SECRETARY-001` | `Staff123!` |
-| Nurse | `SC-NURSE-001` | `Staff123!` |
-| Doctor | `SC-DOCTOR-001` | `Staff123!` |
+```powershell
+python -m app.create_account --id-number SC-ADMIN-001 --name "Your Name" --email you@example.com --phone 09XXXXXXXXX --role admin
+```
 
-Use the corresponding staff role on the login screen for staff accounts.
+If your database still has the old demo accounts, run `Backend/database/remove_demo_accounts.sql` in SSMS to remove
+them.
 
 After 5 wrong passwords within 15 minutes, that ID number is locked for 15 minutes (the answer is the same for ID
 numbers that do not exist).
