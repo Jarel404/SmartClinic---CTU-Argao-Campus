@@ -187,7 +187,7 @@ export default function SecretaryDashboard({ currentUser, onLogout, accessToken 
           <p className="ad-kicker">Online booking {booking.reference}</p>
           <h2>Check in {booking.name}</h2>
           <form className="ad-form" onSubmit={submitCheckIn} noValidate>
-            <label>ID number (optional)<input name="id" placeholder="Student or employee ID" autoFocus /></label>
+            <label>ID number (optional)<input name="id" defaultValue={booking.idNumber} placeholder="Student or employee ID" autoFocus /></label>
             <label>Patient type
               <select name="type" defaultValue="">
                 <option value="">Not sure</option>

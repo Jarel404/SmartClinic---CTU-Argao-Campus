@@ -81,15 +81,24 @@ export function useClinicQueue(token) {
 // The signed-in patient's finished visits, for the My Results page.
 export function useMyVisits(token) {
   const [state, setState] = useState({ visits: [], loading: Boolean(token), error: "" });
+  const [tick, setTick] = useState(0);
 
   useEffect(() => {
     if (!token) return undefined;
     let active = true;
     staffRequest(token, "me/visits")
       .then((data) => active && setState({ visits: data.visits, loading: false, error: "" }))
-      .catch((error) => active && setState({ visits: [], loading: false, error: error.message }));
+      .catch((error) => active && setState((prev) => ({ ...prev, loading: false, error: error.message })));
     return () => { active = false; };
-  }, [token]);
+  }, [token, tick]);
+
+  // New results appear without a page reload: every 10 seconds and when the tab is focused again.
+  useEffect(() => {
+    const again = () => setTick((n) => n + 1);
+    const timer = setInterval(again, 10000);
+    window.addEventListener("focus", again);
+    return () => { clearInterval(timer); window.removeEventListener("focus", again); };
+  }, []);
 
   return state;
 }

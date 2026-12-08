@@ -361,7 +361,7 @@ def get_appointment(reference: str) -> dict | None:
         cursor = connection.cursor()
         cursor.execute(
             "SELECT appointment_id, booking_reference, service, appointment_date, "
-            "appointment_time, patient_name, phone, notes, status "
+            "appointment_time, patient_name, phone, notes, status, id_number "
             "FROM dbo.appointments WHERE booking_reference = ?",
             reference.strip().upper(),
         )
@@ -372,6 +372,7 @@ def get_appointment(reference: str) -> dict | None:
             "appointment_id": row[0], "reference": row[1], "service": row[2],
             "date": row[3].isoformat(), "time": row[4].strftime("%H:%M"),
             "name": row[5], "phone": row[6], "notes": row[7] or "", "status": row[8],
+            "id_number": row[9] or "",
         }
 
 

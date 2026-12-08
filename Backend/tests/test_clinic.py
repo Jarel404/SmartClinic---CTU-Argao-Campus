@@ -148,6 +148,38 @@ def test_booking_check_in_links_patient_updates_booking_and_shows_results(monkey
     assert result["vitals"] == {"temperature": "38.4", "weight": "55.0"}
     assert result["medications"] == ["Paracetamol"] and result["selfCare"] == "Rest"
 
+def test_check_in_without_typed_id_uses_the_id_saved_on_the_booking(monkeypatch):
+    client = TestClient(app)
+    secretary, nurse, doctor, patient = (login(client, r) for r in ("secretary", "nurse", "doctor", "user"))
+
+    booking_day = date.today() + timedelta(days=7)
+    while booking_day.weekday() >= 5:
+        booking_day += timedelta(days=1)
+    created = client.post("/api/bookings", headers=patient, json={
+        "service": "consultation", "date": booking_day.isoformat(), "time": "09:00",
+        "name": "Demo Patient", "phone": "09171234567", "notes": "Eye"})
+    assert created.status_code == 201, created.text
+    reference = created.json()["reference"]
+
+    monkeypatch.setattr(clinic_service, "_today", lambda: booking_day.isoformat())
+    # The secretary leaves the ID field empty.
+    done = client.post("/api/clinic/check-in", json={"reference": reference}, headers=secretary)
+    assert done.status_code == 201, done.text
+
+    entry = client.get("/api/clinic/queue", headers=nurse).json()["patients"][0]
+    assert entry["idNumber"] == "CTU-2026-0001"                       # taken from the booking
+
+    visit_id = entry["visitId"]
+    client.post(f"/api/clinic/visits/{visit_id}/stage", json={"stage": "With Nurse"}, headers=secretary)
+    client.post(f"/api/clinic/visits/{visit_id}/vitals", json={"temperature": "37"}, headers=nurse)
+    client.post(f"/api/clinic/visits/{visit_id}/stage", json={"stage": "With Doctor"}, headers=nurse)
+    client.post(f"/api/clinic/visits/{visit_id}/consultation", json={"diagnosis": "Minor eye injury"}, headers=doctor)
+    client.post(f"/api/clinic/visits/{visit_id}/stage", json={"stage": "Done"}, headers=doctor)
+
+    visits = client.get("/api/me/visits", headers=patient).json()["visits"]
+    assert len(visits) == 1 and visits[0]["diagnosis"] == "Minor eye injury"
+
+
 PHOTO = "data:image/png;base64,iVBORw0KGgo="
 PROFILE_WITH_PHOTO = {
     "fullName": "Demo Patient", "email": "patient@smartclinic.local", "phone": "09123456789",

@@ -274,7 +274,7 @@ def fake_database(monkeypatch):
         return {"appointment_id": booking["reference"], "reference": booking["reference"],
                 "service": booking["service"], "date": booking["date"], "time": booking["time"],
                 "name": booking["name"], "phone": booking["phone"], "notes": booking["notes"],
-                "status": booking["status"]}
+                "status": booking["status"], "id_number": booking.get("idNumber", "")}
 
     def add_vitals(visit_id, values, notes, recorded_by):
         vitals_rows.append({"vitals_id": next_id("vitals"), "visit_id": visit_id,

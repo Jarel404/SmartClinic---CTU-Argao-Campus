@@ -295,7 +295,9 @@ def check_in_booking(user: dict, request) -> dict:
         raise HTTPException(status_code=409, detail="Only today's bookings can be checked in.")
 
     name = appointment["name"].strip()
-    id_number = (request.idNumber or "").strip() or None
+    # Use the ID typed at check-in, otherwise the one saved when the patient booked while logged in,
+    # so the visit is linked to the patient's account and shows in My Results.
+    id_number = (request.idNumber or "").strip() or appointment.get("id_number") or None
     patient_id = _resolve_patient(id_number, name, request.type, appointment["phone"])
     if repo.find_active_visit(patient_id, appointment["date"]):
         raise HTTPException(status_code=409, detail=f"{name} is already in today's queue.")
