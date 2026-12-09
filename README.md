@@ -28,6 +28,20 @@ then lets the user set a new password.
 - The answer is the same whether or not the account exists. Each account can ask for 3 codes per hour, one per minute,
   and 5 wrong codes cancel the code. A "password changed" email is sent after a reset.
 
+## Clinic assistant (chatbot)
+
+The **Ask** button on the public pages opens the SmartClinic assistant. It answers from live clinic data: whether the
+clinic is open right now, the hours, which staff are on duty (name, role and duty status only), the doctor's campus days,
+exam dates, today's line and current announcements. Questions unrelated to the clinic are politely declined, health
+questions are sent to the nurse or doctor, and possible emergencies get a fixed "call 911" answer.
+
+- **AI mode (recommended):** set `GEMINI_API_KEY` in `Backend/.env` (free key from https://aistudio.google.com/apikey).
+  The assistant then understands questions in any wording, in English, Filipino or Cebuano.
+- **Basic mode:** with no key, or when Gemini is down or out of free quota, it falls back to keyword rules. These cover
+  the common questions but cannot understand everything.
+
+Staff duty answers are only as accurate as the duty status set in the admin dashboard, so staff should keep it updated.
+
 ## Booking API
 
 | Method | Route | Purpose |

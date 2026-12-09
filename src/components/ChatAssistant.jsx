@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 
 /* Floating clinic assistant for visitors and patients. It answers from live clinic facts
-   (hours, doctor days, exams, today's line) and never sees patient records. */
+   (open or closed now, hours, staff on duty, doctor days, exams, today's line, announcements)
+   and never sees patient records. Questions unrelated to the clinic are politely declined. */
 
-const HELLO = "Hi! I'm the SmartClinic assistant. Ask me about clinic hours, when the doctor is on campus, exam dates, today's line or how to request a document.";
-const IDEAS = ["What are the clinic hours?", "When is the doctor on campus?", "How long is the line today?", "How do I get an excuse slip?"];
+const HELLO = "Hi! I'm the SmartClinic assistant. Ask me if the clinic is open, who is on duty, when the doctor is on campus, today's line or how to request a document.";
+const IDEAS = ["Is the clinic open now?", "Who is on duty today?", "When is the doctor on campus?", "How long is the line today?", "How do I get an excuse slip?"];
 
 export default function ChatAssistant() {
   const [open, setOpen] = useState(false);

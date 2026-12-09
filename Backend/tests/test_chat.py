@@ -107,3 +107,65 @@ def test_gemini_key_goes_in_a_header_not_the_url(monkeypatch):
     monkeypatch.setattr(chat_service.httpx, "post", post)
     assert chat_service._call_gemini([{"role": "user", "text": "hi"}], "rules") == "hello"
     assert "secret-key" not in sent["url"] and sent["headers"]["x-goog-api-key"] == "secret-key"
+
+
+# ------------------------------------------------ live status, staff on duty, off-topic
+
+from datetime import datetime  # noqa: E402
+
+from app.repositories import account_repository  # noqa: E402
+
+
+def at(monkeypatch, *args):
+    monkeypatch.setattr(chat_service, "_now", lambda: datetime(*args, tzinfo=chat_service.MANILA))
+
+
+def staff(monkeypatch, *members):
+    monkeypatch.setattr(account_repository, "list_staff", lambda: [
+        {"account_id": i, "id_number": f"SC-{i}", "full_name": name, "email": "x@y.z", "phone": "0917",
+         "role": role, "duty_status": duty, "is_active": True}
+        for i, (name, role, duty) in enumerate(members, start=1)
+    ])
+
+
+def test_clinic_status_open_and_closed(monkeypatch):
+    monkeypatch.setattr(chat_service.hours_service, "weekly_ranges", lambda: {3: (("08:00", "17:00"),), 4: (("08:00", "17:00"),)})
+    at(monkeypatch, 2026, 12, 9, 10, 0)  # Wednesday 10 AM
+    assert chat_service._status_text() == "Open now, until 5:00 PM today."
+    at(monkeypatch, 2026, 12, 9, 18, 0)  # Wednesday 6 PM
+    assert chat_service._status_text() == "Closed now. It opens tomorrow at 8:00 AM."
+    at(monkeypatch, 2026, 12, 9, 7, 0)
+    assert chat_service._status_text() == "Closed now. It opens later today at 8:00 AM."
+
+
+def test_staff_on_duty_by_name_and_role(client, monkeypatch):
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "")
+    staff(monkeypatch, ("Maria Santos", "nurse", "Available"), ("Jose Reyes", "doctor", "Off duty"),
+          ("Ana Cruz", "secretary", "With patient"))
+    assert "Maria Santos is on duty" in ask(client, "Is Maria on duty?").json()["reply"]
+    assert "Jose Reyes is off duty" in ask(client, "Is Dr. Reyes available now?").json()["reply"]
+    everyone = ask(client, "Who is on duty today?").json()["reply"]
+    assert "Maria Santos" in everyone and "Ana Cruz" in everyone and "Reyes" not in everyone
+
+
+def test_staff_facts_have_no_contact_details(client, monkeypatch):
+    seen = {}
+    staff(monkeypatch, ("Maria Santos", "nurse", "Available"))
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(chat_service, "_call_gemini", lambda turns, system: seen.setdefault("system", system) and "ok")
+    ask(client, "Who is the nurse?")
+    assert "Nurse Maria Santos: Available" in seen["system"]
+    assert "x@y.z" not in seen["system"] and "0917" not in seen["system"]
+    assert "Clinic status:" in seen["system"] and "unrelated to the clinic" in seen["system"]
+
+
+def test_unrelated_questions_are_politely_declined(client, monkeypatch):
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "")
+    for question in ("What is the capital of France?", "Who won the NBA finals?", "Write me a poem"):
+        assert ask(client, question).json()["reply"].startswith("I'm sorry, but I can't answer that")
+
+
+def test_health_questions_go_to_the_nurse(client, monkeypatch):
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "")
+    reply = ask(client, "I have a fever, what medicine should I take?").json()["reply"]
+    assert "not able to give medical advice" in reply
