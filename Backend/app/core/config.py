@@ -9,6 +9,8 @@ load_dotenv(BACKEND_DIR / ".env")
 PORT = int(os.getenv("PORT", "3001"))
 DB_CONNECTION_STRING = os.getenv("DB_CONNECTION_STRING", "").strip()
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()
+# Brevo (free, sends by web API so it works on hosts that block SMTP). Verify one sender address in Brevo first.
+BREVO_API_KEY = os.getenv("BREVO_API_KEY", "").strip()
 MAIL_FROM = os.getenv("MAIL_FROM", "SmartClinic <onboarding@resend.dev>")
 # Gmail SMTP: use an App Password, never the normal Gmail password.
 SMTP_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com").strip()

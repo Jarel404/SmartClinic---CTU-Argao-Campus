@@ -9,10 +9,9 @@ from contextlib import closing
 from datetime import date, time
 from decimal import Decimal
 
-import pyodbc
 from fastapi import HTTPException
 
-from app.core.database import get_connection
+from app.core.database import IntegrityError, get_connection
 
 _VISIT_SELECT = """
     SELECT v.visit_id, v.patient_id, p.id_number, p.full_name, p.patient_type, p.phone,
@@ -466,7 +465,7 @@ def add_consultation(visit_id: int, doctor: str, fields: dict, medications: list
                         "VALUES (?, ?, ?, ?)",
                         consultation_id, item.get("medicine_id"), item["instructions"], item.get("quantity"),
                     )
-    except pyodbc.IntegrityError as error:  # the unique rule allows one consultation per visit
+    except IntegrityError as error:  # the unique rule allows one consultation per visit
         raise HTTPException(
             status_code=409, detail="A consultation was already saved for this visit."
         ) from error

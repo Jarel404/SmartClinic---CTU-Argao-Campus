@@ -3,10 +3,9 @@
 import json
 from contextlib import closing
 
-import pyodbc
 from fastapi import HTTPException
 
-from app.core.database import get_connection
+from app.core.database import IntegrityError, get_connection
 
 _SELECT = """
 SELECT c.clearance_id, a.id_number, a.full_name, c.school_year, c.course, c.year_level,
@@ -44,7 +43,7 @@ def create(id_number: str, school_year: str, course: str, year_level: str, group
                     id_number.strip(), school_year, course or None, year_level or None, group, nurse_id,
                 )
                 return cursor.fetchone()[0]
-    except pyodbc.IntegrityError as error:
+    except IntegrityError as error:
         raise HTTPException(status_code=409, detail="That student already has a clearance for this school year.") from error
 
 

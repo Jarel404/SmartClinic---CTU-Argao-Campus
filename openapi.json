@@ -2991,7 +2991,7 @@
     "/api/health": {
       "get": {
         "summary": "Health",
-        "description": "Open before a demo: confirms the backend can reach SQL Server.",
+        "description": "Open before a demo: confirms the backend can reach the database.",
         "operationId": "health_api_health_get",
         "responses": {
           "200": {

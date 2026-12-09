@@ -1,12 +1,11 @@
 from contextlib import closing
 
-import pyodbc
 from fastapi import HTTPException
 
-from app.core.database import get_connection
+from app.core.database import IntegrityError, get_connection
 
 
-def _account_from_row(row: pyodbc.Row) -> dict[str, str]:
+def _account_from_row(row: tuple) -> dict[str, str]:
     return {
         "id_number": row[0],
         "full_name": row[1],
@@ -78,7 +77,7 @@ def create_account(
                     role,
                 )
                 return _account_from_row(cursor.fetchone())
-    except pyodbc.IntegrityError as error:
+    except IntegrityError as error:
         raise HTTPException(
             status_code=409,
             detail="An account with that ID number or email already exists.",
@@ -110,7 +109,7 @@ def update_profile(id_number: str, full_name: str, email: str, phone: str) -> No
                 )
                 if cursor.rowcount == 0:
                     raise HTTPException(status_code=404, detail="Account not found.")
-    except pyodbc.IntegrityError as error:
+    except IntegrityError as error:
         raise HTTPException(status_code=409, detail="That email is already in use.") from error
 
 
@@ -122,7 +121,7 @@ STAFF_ROLES = ("secretary", "nurse", "doctor")
 DUTY_STATUSES = ("Available", "With patient", "Off duty")
 
 
-def _staff_from_row(row: pyodbc.Row) -> dict:
+def _staff_from_row(row: tuple) -> dict:
     return {
         "account_id": row[0],
         "id_number": row[1],

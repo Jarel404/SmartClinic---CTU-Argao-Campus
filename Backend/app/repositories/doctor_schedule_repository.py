@@ -3,10 +3,9 @@
 from contextlib import closing
 from datetime import date
 
-import pyodbc
 from fastapi import HTTPException
 
-from app.core.database import get_connection
+from app.core.database import IntegrityError, get_connection
 
 _COLUMNS = "availability_id, avail_date, start_time, end_time, note"
 
@@ -55,7 +54,7 @@ def create(day: date, start: str, end: str, note: str, created_by: str) -> int:
                     day, start, end, note or None, created_by,
                 )
                 return cursor.fetchone()[0]
-    except pyodbc.IntegrityError as error:
+    except IntegrityError as error:
         raise _taken() from error
 
 
@@ -70,7 +69,7 @@ def update(availability_id: int, day: date, start: str, end: str, note: str) -> 
                     day, start, end, note or None, availability_id,
                 )
                 return cursor.rowcount > 0
-    except pyodbc.IntegrityError as error:
+    except IntegrityError as error:
         raise _taken() from error
 
 

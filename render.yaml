@@ -1,0 +1,30 @@
+# Render Blueprint for the SmartClinic backend (FastAPI). New > Blueprint > pick this repository.
+# Secret values are typed in the Render dashboard (sync: false), never written in this file.
+services:
+  - type: web
+    name: smartclinic-api
+    runtime: python
+    plan: free
+    rootDir: Backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: DB_CONNECTION_STRING   # Supabase "Transaction pooler" string, see docs/DEPLOYMENT.md
+        sync: false
+      - key: VERIFY_SECRET          # long random text; never change it later
+        sync: false
+      - key: GEMINI_API_KEY         # optional: AI assistant
+        sync: false
+      - key: BREVO_API_KEY          # password-reset emails (Render's free plan blocks Gmail/SMTP)
+        sync: false
+      - key: MAIL_FROM              # SmartClinic <the address you verified in Brevo>
+        sync: false
+      - key: CORS_ORIGINS           # your Vercel address, for example https://smartclinic.vercel.app
+        sync: false
+      - key: TRUST_PROXY
+        value: "1"
+      - key: FORCE_HTTPS_HEADERS
+        value: "1"

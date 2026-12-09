@@ -3,10 +3,9 @@
 from contextlib import closing
 from datetime import date
 
-import pyodbc
 from fastapi import HTTPException
 
-from app.core.database import get_connection
+from app.core.database import IntegrityError, get_connection
 
 
 def _as_date(value) -> date:
@@ -55,7 +54,7 @@ def create_schedule(exam_date: date, course: str, note: str, created_by: str) ->
                     exam_date, course, note or None, created_by,
                 )
                 return cursor.fetchone()[0]
-    except pyodbc.IntegrityError as error:
+    except IntegrityError as error:
         raise _taken() from error
 
 
@@ -69,7 +68,7 @@ def update_schedule(schedule_id: int, exam_date: date, course: str, note: str) -
                     exam_date, course, note or None, schedule_id,
                 )
                 return cursor.rowcount > 0
-    except pyodbc.IntegrityError as error:
+    except IntegrityError as error:
         raise _taken() from error
 
 

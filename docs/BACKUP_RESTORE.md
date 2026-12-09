@@ -18,10 +18,14 @@ Patient records are the most valuable thing in the system. Keep at least one rec
 - **Practice (safe):** Part 3 of the script restores a backup as `SmartClinic_Test`. Open its tables, check the data, then `DROP DATABASE SmartClinic_Test;`.
 - **Real restore:** close the backend, run Part 2 with the real file name, start the backend. This **replaces all current data** with the backup.
 
-## D. After deployment (Azure SQL)
-Azure SQL Database already keeps automatic backups with point-in-time restore (Azure portal > your database > Restore). The `.bak` scripts are for LocalDB / SQL Server on your own machine.
+## D. After deployment (Supabase / PostgreSQL)
+The scripts above are for SQL Server. On Supabase use `pg_dump`:
+1. Install the PostgreSQL client tools on your computer (they include `pg_dump` and `pg_restore`).
+2. Put the Supabase connection string in `Backend\.env` as `DB_CONNECTION_STRING` (or set it for one run), then run `python backup_db.py C:\SmartClinicBackups --keep 14` in the `Backend` folder. It saves a `.dump` file and checks it can be read back.
+3. Restore into an empty database with `pg_restore --no-owner -d "<connection string>" file.dump` (run `schema_postgres.sql`'s first two lines, `CREATE EXTENSION citext;`, first). Practise on a spare database before you ever need it.
+4. Supabase's free plan has no automatic backups you can rely on, so run this before every demo and weekly.
 
 ## E. Good practice
-- Never put `.bak` files in Git (they contain patient data). `backups/` is in `.gitignore`.
+- Never put `.bak` or `.dump` files in Git (they contain patient data). `backups/` is in `.gitignore`.
 - Backups hold the same private data as the live system, so keep them in a protected place (Data Privacy Act of 2012).
 - A backup you have never restored is not a backup yet.

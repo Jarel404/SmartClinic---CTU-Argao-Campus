@@ -36,3 +36,4 @@ __pycache__/
 # database backups hold patient data
 backups/
 *.bak
+*.dump

@@ -175,3 +175,14 @@ def test_photo_by_id_number_for_document_requests_and_clearances(sql_db):
     # A person with a request but no photo gets a 404 (the page then shows the default avatar).
     client.patch("/api/me/profile", json={**PROFILE, "photoUrl": ""}, headers=patient)
     assert client.get(url, headers=nurse).status_code == 404
+
+
+def test_text_columns_come_back_as_text_and_login_works(sql_db):
+    """On PostgreSQL the CITEXT columns once came back as raw bytes, which broke every login."""
+    import bcrypt
+
+    from app.repositories import account_repository
+
+    account = account_repository.get_account_by_id("ctu-2026-0001")  # any letter case finds the account
+    assert isinstance(account["password_hash"], str) and isinstance(account["full_name"], str)
+    assert bcrypt.checkpw(b"Patient123!", account["password_hash"].encode())

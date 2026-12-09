@@ -8,10 +8,9 @@ stops two people from taking the same slot, even if two requests arrive together
 from contextlib import closing
 from datetime import date, time
 
-import pyodbc
 from fastapi import HTTPException
 
-from app.core.database import get_connection
+from app.core.database import IntegrityError, get_connection
 
 SERVICE_NAMES = {
     "consultation": "Consultation and Treatment",
@@ -25,7 +24,7 @@ _COLUMNS = """
 """
 
 
-def _booking_from_row(row: pyodbc.Row) -> dict:
+def _booking_from_row(row: tuple) -> dict:
     return {
         "reference": row[0],
         "service": row[1],
@@ -103,7 +102,7 @@ def create_booking(booking: dict) -> None:
                     booking["notes"],
                     booking.get("idNumber") or None,
                 )
-    except pyodbc.IntegrityError as error:
+    except IntegrityError as error:
         raise _slot_taken() from error
 
 
@@ -129,7 +128,7 @@ def update_booking(reference: str, booking: dict) -> None:
                 )
                 if cursor.rowcount == 0:
                     raise HTTPException(status_code=404, detail="Booking not found.")
-    except pyodbc.IntegrityError as error:
+    except IntegrityError as error:
         raise _slot_taken() from error
 
 

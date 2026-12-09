@@ -1,9 +1,10 @@
 """Sends email for SmartClinic.
 
-Gmail (or any SMTP server) is used when SMTP_USER and SMTP_PASSWORD are set.
-Otherwise Resend is used when RESEND_API_KEY is set. With neither, nothing is
-sent and the message is printed in the backend console, which is enough for
-local development.
+Brevo (a web API, works on free hosts that block SMTP such as Render) is used when
+BREVO_API_KEY is set. Otherwise Gmail (or any SMTP server) is used when SMTP_USER and
+SMTP_PASSWORD are set, then Resend when RESEND_API_KEY is set. With none of them,
+nothing is sent and the message is printed in the backend console, which is enough
+for local development.
 """
 
 import asyncio
@@ -11,6 +12,7 @@ import logging
 import smtplib
 import ssl
 from email.message import EmailMessage
+from email.utils import parseaddr
 
 import httpx
 
@@ -20,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 
 def configured() -> bool:
-    return bool((config.SMTP_USER and config.SMTP_PASSWORD) or config.RESEND_API_KEY)
+    return bool(config.BREVO_API_KEY or (config.SMTP_USER and config.SMTP_PASSWORD) or config.RESEND_API_KEY)
 
 
 def _send_smtp(to_email: str, subject: str, body: str) -> None:
@@ -51,9 +53,28 @@ async def _send_resend(to_email: str, subject: str, body: str) -> None:
     response.raise_for_status()
 
 
+async def _send_brevo(to_email: str, subject: str, body: str) -> None:
+    name, address = parseaddr(config.MAIL_FROM or config.SMTP_USER)
+    async with httpx.AsyncClient(timeout=10) as client:
+        response = await client.post(
+            "https://api.brevo.com/v3/smtp/email",
+            headers={"api-key": config.BREVO_API_KEY, "accept": "application/json"},
+            json={
+                "sender": {"name": name or "SmartClinic", "email": address},
+                "to": [{"email": to_email}],
+                "subject": subject,
+                "textContent": body,
+            },
+        )
+    response.raise_for_status()
+
+
 async def send_email(to_email: str, subject: str, body: str) -> bool:
     """Returns True when the email was handed to a mail service. Never raises."""
     try:
+        if config.BREVO_API_KEY:
+            await _send_brevo(to_email, subject, body)
+            return True
         if config.SMTP_USER and config.SMTP_PASSWORD:
             await asyncio.to_thread(_send_smtp, to_email, subject, body)
             return True

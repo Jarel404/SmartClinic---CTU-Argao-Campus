@@ -5,6 +5,8 @@ Each test starts with fresh data: the five demo accounts and no bookings.
 """
 
 import bcrypt
+import os
+
 import pytest
 from fastapi import HTTPException
 
@@ -649,12 +651,20 @@ def sql_db(monkeypatch, fake_database):
     pytest.importorskip("sqlglot")
     from tests import sql_support
 
-    database = sql_support.create_database()
+    dsn = os.environ.get("TEST_POSTGRES_DSN", "")
+    if dsn:  # optional: the same tests on a real PostgreSQL database
+        from app.core import database as database_module
+
+        database = sql_support.PostgresTestDb(dsn)
+        connect = lambda: database_module.connect_postgres(dsn)  # noqa: E731
+    else:
+        database = sql_support.create_database()
+        connect = lambda: sql_support.Connection(database)  # noqa: E731
     for module, functions in _REAL_FUNCTIONS.items():
         for name, function in functions.items():
             monkeypatch.setattr(module, name, function)
         if hasattr(module, "get_connection"):
-            monkeypatch.setattr(module, "get_connection", lambda: sql_support.Connection(database))
+            monkeypatch.setattr(module, "get_connection", connect)
 
     from app.services import auth_service
 

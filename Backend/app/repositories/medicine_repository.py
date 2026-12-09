@@ -8,10 +8,9 @@ transaction, so the movement history always explains the stock number.
 from contextlib import closing
 from datetime import date, datetime, timezone
 
-import pyodbc
 from fastapi import HTTPException
 
-from app.core.database import get_connection
+from app.core.database import IntegrityError, get_connection
 
 _COLUMNS = "medicine_id, name, unit, stock_quantity, reorder_level, expiry_date, is_active"
 
@@ -93,7 +92,7 @@ def create_medicine(
                         medicine_id, stock, "Opening stock", created_by,
                     )
                 return medicine_id
-    except pyodbc.IntegrityError as error:
+    except IntegrityError as error:
         raise _name_taken() from error
 
 
@@ -114,7 +113,7 @@ def update_medicine(
                 )
                 if cursor.rowcount == 0:
                     raise HTTPException(status_code=404, detail="Medicine not found.")
-    except pyodbc.IntegrityError as error:
+    except IntegrityError as error:
         raise _name_taken() from error
 
 
@@ -130,7 +129,7 @@ def remove_medicine(medicine_id: int) -> bool:
                 """
                 UPDATE dbo.medicines
                 SET removed_at = ?, is_active = 0, updated_at = ?,
-                    name = SUBSTRING(name, 1, 90) + N' [removed #' + CAST(medicine_id AS NVARCHAR(12)) + N']'
+                    name = CONCAT(SUBSTRING(name, 1, 90), N' [removed #', CAST(medicine_id AS NVARCHAR(12)), N']')
                 WHERE medicine_id = ? AND removed_at IS NULL
                 """,
                 _now(), _now(), medicine_id,

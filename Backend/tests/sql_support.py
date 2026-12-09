@@ -144,3 +144,31 @@ def create_database() -> sqlite3.Connection:
         )
     database.commit()
     return database
+
+
+# ------------------------------------------------------------------ real PostgreSQL (optional)
+#
+# Set TEST_POSTGRES_DSN to run the repository tests against a real, empty PostgreSQL database, for example
+#   TEST_POSTGRES_DSN="postgresql://postgres@localhost:5432/smartclinic_test" python -m pytest tests
+# The tests then use database/schema_postgres.sql and the same wrapper the website uses online.
+
+SCHEMA_POSTGRES = Path(__file__).resolve().parents[1] / "database" / "schema_postgres.sql"
+
+
+class PostgresTestDb:
+    """Just enough of a connection for the tests that look straight into the tables."""
+
+    def __init__(self, dsn: str):
+        import psycopg
+
+        self.dsn = dsn
+        self._connection = psycopg.connect(dsn, autocommit=True, cursor_factory=psycopg.ClientCursor)
+        self._connection.execute("DROP SCHEMA IF EXISTS dbo CASCADE")
+        self._connection.execute(SCHEMA_POSTGRES.read_text(encoding="utf-8"))
+        self._connection.execute("SET search_path TO dbo, public")
+
+    def execute(self, sql: str, params=()):
+        return self._connection.execute(sql.replace("?", "%s"), list(params) or None)
+
+    def commit(self):
+        pass  # autocommit
