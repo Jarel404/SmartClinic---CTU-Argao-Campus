@@ -211,13 +211,13 @@ export default function LandingPage({ patient, onLogout, onViewProfile, onBook }
             ))}
           </nav>
           <div className="nav-tools">
-            <NotificationBell />
+            <span style={{ display: "contents" }} onClick={() => setMenuOpen(false)}><NotificationBell /></span>
               <div className="profile-menu" ref={profileRef}>
                 <button
                   type="button"
                   className="profile-trigger"
                   aria-expanded={profileOpen}
-                  onClick={() => setProfileOpen((open) => !open)}
+                  onClick={() => { setMenuOpen(false); setProfileOpen((open) => !open); }}
                 >
                   <Avatar src={patient?.photoUrl} />
                   <span className="profile-name">{patientName}</span>
@@ -250,7 +250,7 @@ export default function LandingPage({ patient, onLogout, onViewProfile, onBook }
                 )}
               </div>
           </div>
-          <button type="button" className={`menu-btn${menuOpen ? " open" : ""}`} aria-expanded={menuOpen} aria-label={menuOpen ? "Close menu" : "Open menu"} onClick={() => setMenuOpen(!menuOpen)}>
+          <button type="button" className={`menu-btn${menuOpen ? " open" : ""}`} aria-expanded={menuOpen} aria-label={menuOpen ? "Close menu" : "Open menu"} onClick={() => { setProfileOpen(false); setMenuOpen(!menuOpen); }}>
             <span aria-hidden="true"><i /><i /><i /></span>
           </button>
         </div>

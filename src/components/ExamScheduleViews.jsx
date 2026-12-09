@@ -40,6 +40,15 @@ const css = `
 .es-msg.ok { color:#14663a; } .es-msg.bad { color:#9b1c1c; }
 @media (max-width: 1000px) { .es-form { grid-template-columns:200px minmax(0,1fr) minmax(0,1fr); } .es-form .ad-btn { grid-column:1 / -1; justify-self:start; min-width:120px; } }
 @media (max-width: 760px) { .es-form { grid-template-columns:minmax(0,1fr); } .es-form .ad-btn { justify-self:stretch; } }
+@media (max-width: 620px) {
+  .es-table, .es-table tbody, .es-table tr, .es-table td { display:block; width:100%; }
+  .es-table thead { display:none; }
+  .es-table tr { margin:0 0 10px; padding:6px 12px; border:1px solid var(--line, #dbe5f2); border-radius:12px; background:#fff; }
+  .es-table td { display:grid; grid-template-columns:72px minmax(0,1fr); gap:10px; align-items:start; padding:7px 0; border-bottom:1px solid #eef3fa; overflow-wrap:anywhere; }
+  .es-table td[data-label]::before { content:attr(data-label); color:var(--muted, #5b6b80); font-size:.7rem; font-weight:600; text-transform:uppercase; letter-spacing:.04em; padding-top:2px; }
+  .es-table td.es-act { display:block; border-bottom:0; padding-bottom:4px; }
+  .es-table .es-actions { justify-content:flex-start; gap:18px; }
+}
 
 .es-card { margin:0 0 22px; padding:18px 20px; border:1px solid #cfe0f7; border-radius:16px; background:#f6faff; }
 .es-card h4 { margin:0 0 8px; font-size:1rem; }
@@ -153,10 +162,10 @@ export function ExamSchedulePanel({ token }) {
             <tbody>
               {schedules.map((item) => (
                 <tr key={item.id} className={item.examDate < today ? "past" : ""}>
-                  <td>{longDate(item.examDate)}</td>
-                  <td><strong>{item.course}</strong></td>
-                  <td>{item.note || "-"}</td>
-                  <td><span className="es-actions">
+                  <td data-label="Date">{longDate(item.examDate)}</td>
+                  <td data-label="Course"><strong>{item.course}</strong></td>
+                  <td data-label="Note">{item.note || "-"}</td>
+                  <td className="es-act"><span className="es-actions">
                     <button type="button" className="ad-link" onClick={() => { setEditing(item); setMessage({ text: "", ok: true }); }}>Edit</button>
                     <button type="button" className="ad-link" onClick={() => remove(item)}>Remove</button>
                   </span></td>

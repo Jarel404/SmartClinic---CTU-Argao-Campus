@@ -67,6 +67,7 @@ const ICONS = {
   lock: "M6 11h12v10H6zM8.5 11V7.5a3.5 3.5 0 0 1 7 0V11",
   pill: "M10.5 20.5a5 5 0 0 1-7-7l10-10a5 5 0 0 1 7 7zM8.5 8.5l7 7",
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3.5 2",
+  back: "M19 12H5M11 18l-6-6 6-6",
 };
 
 export function Icon({ name }) {
@@ -315,7 +316,7 @@ export function StaffShell({ user, roleLabel, tabs, view, onView, onLogout, moda
           </nav>
 
           <div className="ad-user">
-            <NotificationBell />
+            <span style={{ display: "contents" }} onClick={() => setMenu(false)}><NotificationBell /></span>
             <span className="ad-avatar">{displayName.charAt(0).toUpperCase()}</span>
             <div><strong>{displayName}</strong><small>{isNumber && rawName ? `${roleLabel} · ID ${rawName}` : roleLabel}</small></div>
             <button type="button" className="ad-logout" onClick={logout}>Log out</button>
@@ -349,14 +350,19 @@ export function StaffShell({ user, roleLabel, tabs, view, onView, onLogout, moda
           </>
         )}
       </header>
-      <p className="ad-here" aria-hidden="true">{current.label}</p>
+      <div className="ad-here">
+        {current.key !== tabs[0].key && (
+          <button type="button" className="ad-back" onClick={() => { setMenu(false); onView(tabs[0].key); }}
+            aria-label={`Back to ${tabs[0].label}`}>
+            <Icon name="back" />
+          </button>
+        )}
+        <span>{current.label}</span>
+      </div>
 
       <main className="ad-wrap ad-main">
         {notice && <p className="ad-notice" role="alert">{notice}</p>}
         {children}
-        <p className="ad-note">
-          Clinic data is saved in SQL Server and shared by all staff.
-        </p>
       </main>
 
       {modal && (
@@ -937,7 +943,6 @@ body { margin: 0; }
 .ad-empty.small { padding:10px 0; }
 .ad-empty.small span { width:52px; height:52px; border-radius:16px; }
 .ad-empty.small p { margin-bottom:4px; font-size:.82rem; }
-.ad .ad-note { margin-top:18px; text-align:center; color:var(--muted); font-size:.74rem; }
 
 /* Pop-up windows */
 .ad-backdrop { position:fixed; inset:0; z-index:100; display:grid; place-items:center; padding:16px; background:rgba(12,45,87,.5); animation:ad-fade .2s ease; }
@@ -1027,7 +1032,10 @@ body { margin: 0; }
   .ad-burger.open i:nth-child(2) { opacity:0; }
   .ad-burger.open i:nth-child(3) { transform:translateY(-6px) rotate(-45deg); }
   .ad-burger-dot { position:absolute; top:7px; right:7px; width:10px; height:10px; border-radius:50%; background:#e8a400; border:2px solid #fff; }
-  .ad-here { display:block; margin:0; padding:8px 16px; background:#f4f8fd; border-bottom:1px solid var(--line); color:var(--muted); font-size:.74rem; font-weight:600; letter-spacing:.06em; text-transform:uppercase; }
+  .ad-here { display:flex; align-items:center; gap:10px; min-height:48px; padding:6px 16px; background:#f4f8fd; border-bottom:1px solid var(--line); color:var(--muted); font-size:.74rem; font-weight:600; letter-spacing:.06em; text-transform:uppercase; }
+  .ad .ad-back { display:grid; place-items:center; flex:none; width:40px; height:40px; margin-left:-8px; padding:0; border:1px solid var(--line); border-radius:50%; background:#fff; color:var(--navy); cursor:pointer; transition:background .2s, color .2s; }
+  .ad .ad-back svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .ad .ad-back:active { background:var(--blue); color:#fff; }
   .ad-menu-shade { display:block; position:fixed; inset:0; top:64px; z-index:19; background:rgba(12,45,87,.45); }
   .ad-menu { display:block; position:absolute; left:0; right:0; top:100%; z-index:21; max-height:calc(100dvh - 64px); overflow-y:auto; padding:8px 12px 14px; background:#fff; border-bottom:1px solid var(--line); box-shadow:0 18px 30px rgba(12,45,87,.18); animation:ad-drop .2s ease-out; }
   .ad-menu-who { display:flex; align-items:center; gap:12px; margin:0 0 6px; padding:10px 8px 12px; border-bottom:1px solid var(--line); }
@@ -1091,7 +1099,6 @@ body { margin: 0; }
 .ad .ad-mini .ad-person { padding:0; border:0; background:none; text-align:left; }
 .ad-split { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:14px; margin-top:14px; align-items:start; }
 .ad-split .ad-card { animation:ad-up .45s ease backwards; animation-delay:calc(var(--i) * 90ms); }
-.ad-note .ad-link { margin-left:4px; font-size:inherit; }
 .ad-form .ad-form-hint { grid-column:1 / -1; }
 @media (max-width:1000px) { .ad-split { grid-template-columns:minmax(0, 1fr); } }
 @media (max-width:620px) { .ad-vitals { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
