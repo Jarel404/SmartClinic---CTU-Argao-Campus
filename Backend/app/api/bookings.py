@@ -1,14 +1,17 @@
-from fastapi import APIRouter, Body, Depends, Path, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query
 
-from app.api.auth import optional_session, require_staff
+from app.api.auth import AuthenticatedSession, optional_session, require_session, require_staff
 from app.models.bookings import BookingCreate, BookingUpdate
 from app.services.booking_service import (
     cancel_booking,
+    cancel_my_booking,
     create_booking,
     get_availability,
     get_booking,
     get_calendar,
     list_services,
+    my_bookings,
+    reschedule_my_booking,
     search_bookings,
     update_booking,
 )
@@ -86,3 +89,37 @@ def cancel(
     reference: str = Path(..., description="Booking reference to cancel"),
 ) -> dict:
     return cancel_booking(reference)
+
+
+# ---------------------------------------------------------------- patient's own bookings
+
+
+def _patient(session: AuthenticatedSession = Depends(require_session)) -> dict:
+    if session.user["role"] != "user":
+        raise HTTPException(status_code=403, detail="Only patients have their own bookings.")
+    return session.user
+
+
+@router.get("/me/bookings")
+def mine(user: dict = Depends(_patient)) -> dict:
+    """The signed-in patient's upcoming bookings."""
+    return my_bookings(user)
+
+
+@router.patch("/me/bookings/{reference}")
+def reschedule_mine(
+    user: dict = Depends(_patient),
+    request: BookingUpdate = Body(...),
+    reference: str = Path(..., description="Your booking reference"),
+) -> dict:
+    """Move your own booking to another open date and time (before it starts)."""
+    return reschedule_my_booking(user, reference, request)
+
+
+@router.delete("/me/bookings/{reference}")
+def cancel_mine(
+    user: dict = Depends(_patient),
+    reference: str = Path(..., description="Your booking reference"),
+) -> dict:
+    """Cancel your own booking (before it starts). The time opens for others."""
+    return cancel_my_booking(user, reference)

@@ -399,3 +399,72 @@ def cancel_booking(reference: str) -> dict:
         booking_repository.delete_booking(booking["reference"])
     notify(booking.get("idNumber"), f"Your booking on {booking['date']} at {_time_label(booking['time'])} was cancelled.", "booking")
     return {"message": "Booking cancelled.", "reference": booking["reference"]}
+
+
+# ---------------------------------------------------------------------------
+# A patient's own bookings (only those made while signed in carry their ID number)
+# ---------------------------------------------------------------------------
+
+
+def _is_mine(booking: dict, user: dict) -> bool:
+    return bool(booking.get("idNumber")) and booking["idNumber"].casefold() == user["idNumber"].casefold()
+
+
+def _can_change(booking: dict) -> bool:
+    """Still waiting (not checked in) and its time has not started yet."""
+    starts = f"{booking['date']} {booking['time']}"
+    return booking.get("status", "booked") == "booked" and starts > _manila_now().strftime("%Y-%m-%d %H:%M")
+
+
+def _own_booking(reference: str, user: dict) -> dict:
+    booking = booking_repository.get_booking(reference)
+    if not booking or not _is_mine(booking, user):
+        # The same answer whether it does not exist or belongs to someone else.
+        raise HTTPException(status_code=404, detail="Booking not found.")
+    if not _can_change(booking):
+        raise HTTPException(
+            status_code=409,
+            detail="This booking has already started or was checked in, so it can't be changed online. Please contact the clinic.",
+        )
+    return booking
+
+
+def my_bookings(user: dict) -> dict:
+    """The signed-in patient's upcoming bookings, soonest first."""
+    today = _manila_now().date().isoformat()
+    mine = [
+        {**booking, "canChange": _can_change(booking)}
+        for booking in booking_repository.list_bookings(start_date=today)
+        if booking.get("date", "") >= today and _is_mine(booking, user)
+    ]
+    mine.sort(key=lambda item: (item["date"], item["time"]))
+    return {"bookings": mine}
+
+
+def reschedule_my_booking(user: dict, reference: str, request: BookingUpdate) -> dict:
+    """A patient moves their own booking to another open date and time."""
+    before = _own_booking(reference, user)
+    if request.service is not None and request.service != before["service"]:
+        raise HTTPException(
+            status_code=400,
+            detail="To change the service, cancel this booking and book the new service.",
+        )
+    booking = update_booking(before["reference"], request)
+    old = f"{before['date']} at {_time_label(before['time'])}"
+    new = f"{booking['date']} at {_time_label(booking['time'])}"
+    if old != new:
+        notify(booking["idNumber"], f"Your {booking['serviceName']} booking was moved to {new}.", "booking")
+        notify_role("secretary", f"{booking['name']} moved their booking from {old} to {new}.", "booking")
+    return booking
+
+
+def cancel_my_booking(user: dict, reference: str) -> dict:
+    """A patient cancels their own booking, which frees the slot for someone else."""
+    booking = _own_booking(reference, user)
+    result = cancel_booking(booking["reference"])
+    notify_role(
+        "secretary",
+        f"{booking['name']} cancelled their booking on {booking['date']} at {_time_label(booking['time'])}.",
+        "booking",
+    )
+    return result
