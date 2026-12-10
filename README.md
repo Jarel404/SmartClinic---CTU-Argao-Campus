@@ -319,9 +319,9 @@ and a daily backup script (`Backend/backup_db.py`). Backup files are never store
 
 | Part | Suggested host | Notes |
 | --- | --- | --- |
-| Frontend | Vercel or Netlify | Build command `npm run build`, output folder `dist`. Send `/api/*` to the backend address |
-| Backend | Render, Railway or Azure App Service | Start command `uvicorn app.main:app --host 0.0.0.0 --port $PORT` from `Backend`. Set the environment variables above, including `CORS_ORIGINS` and `FORCE_HTTPS_HEADERS=1` |
-| Database | Azure SQL Database | Run `schema.sql` on it and use its ODBC connection string. Azure SQL keeps automatic backups |
+| Frontend | Vercel | Build command `npm run build`, output folder `dist`. Send `/api/*` to the backend address |
+| Backend | Render | Start command `uvicorn app.main:app --host 0.0.0.0 --port $PORT` from `Backend`. Set the environment variables above, including `CORS_ORIGINS` and `FORCE_HTTPS_HEADERS=1` |
+| Database | PostgreSQL | Run `Backend/datbase/schema_postgres.sql, supabase_lockdown.sql, official_accounts_postgres.sql` on it and use its URL-style connection string. PostgreSQL keeps automatic backups |
 
 ## Project structure
 
@@ -347,12 +347,12 @@ and a daily backup script (`Backend/backup_db.py`). Backup files are never store
 
 | Member | GitHub | Role |
 | --- | --- | --- |
-| Jarel Binggan | `Jarel404` | _role_ |
-| _name_ | `Bryllebanquil` | _role_ |
-| _name_ | `jotojotkent` | _role_ |
-| _name_ | `Judex` | _role_ |
+| Jarel Binggan | `Jarel404` | _Project manager_ |
+| _name_ | `Bryllebanquil` | _Backend_ |
+| _name_ | `jotojotkent` | _UI/UX_ |
+| _name_ | `Judex` | _Database_ |
 
-Roles: Project Manager / Integrator, Database Lead, UI/UX Lead, Backend / Architecture Lead, Frontend Developer.
+
 
 ## AI assistance disclosure
 
@@ -361,6 +361,5 @@ As the course guidelines require, the team discloses AI tools used during develo
 - **Claude (Anthropic):** reviewed the project against the course requirements, upgraded the clinic assistant (live
   clinic status, staff on duty, polite refusal of unrelated questions), added patient booking reschedule and cancel with
   tests, and drafted this README.
-- _Add any other tools the team used and what for._
 
 The team reviewed all AI-assisted changes and can explain every part of the system.
