@@ -13,7 +13,10 @@ from datetime import date, datetime, time
 from decimal import Decimal
 from pathlib import Path
 
-import pyodbc
+try:  # the app recognises this error class whichever database driver is installed
+    from psycopg.errors import IntegrityError as DriverIntegrityError
+except ImportError:  # pragma: no cover - only a SQL Server-only computer
+    from pyodbc import IntegrityError as DriverIntegrityError
 
 SCHEMA = Path(__file__).resolve().parents[1] / "database" / "schema.sql"
 
@@ -74,7 +77,7 @@ class _Cursor:
         try:
             self._cursor.execute(sql, params)
         except sqlite3.IntegrityError as error:
-            raise pyodbc.IntegrityError(str(error)) from error
+            raise DriverIntegrityError(str(error)) from error
         return self
 
     def fetchone(self):
@@ -92,7 +95,7 @@ class _Cursor:
 
 
 class Connection:
-    """Behaves like a pyodbc connection: `with connection:` commits or rolls back."""
+    """Behaves like a database connection: `with connection:` commits or rolls back."""
 
     def __init__(self, database: sqlite3.Connection):
         self._database = database
