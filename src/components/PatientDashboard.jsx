@@ -5,7 +5,6 @@ import PriorityLane from "./PriorityLane";
 import ClinicServices from "./ClinicServices";
 import { confirmLogout } from "./ConfirmDialog";
 import CampusFooter from "./CampusFooter";
-import MyQueueCard from "./MyQueueCard";
 import MyBookingsCard from "./MyBookingsCard";
 import NotificationBell from "./NotificationBell";
 
@@ -257,7 +256,6 @@ export default function LandingPage({ patient, onLogout, onViewProfile, onBook }
       </header>
 
       <main>
-        <MyQueueCard />
         <MyBookingsCard onBook={onBook} />
         <section className="hero">
           <div className="wrap hero-grid">
