@@ -33,16 +33,33 @@ export function useClinicQueue(token) {
   const [state, setState] = useState({ patients: [], documents: [], activity: [], staff: [], loading: true, error: "" });
   const [tick, setTick] = useState(0);
 
+  // A slow server must not make the page throw its answer away: one request at a time, and a
+  // refresh asked for meanwhile runs right after it.
+  const busy = useRef(false);
+  const again = useRef(false);
+  const loadRef = useRef(() => {});
   useEffect(() => {
     let active = true;
-    staffRequest(token, "clinic/queue")
-      .then((data) => active && setState({
-        patients: data.patients, documents: data.documents, activity: data.activity, staff: data.staff || [],
-        loading: false, error: "",
-      }))
-      .catch((error) => active && setState((prev) => ({ ...prev, loading: false, error: error.message })));
-    return () => { active = false; };
-  }, [token, tick]);
+    const load = () => {
+      if (busy.current) { again.current = true; return; }
+      busy.current = true;
+      staffRequest(token, "clinic/queue")
+        .then((data) => active && setState({
+          patients: data.patients, documents: data.documents, activity: data.activity, staff: data.staff || [],
+          loading: false, error: "",
+        }))
+        .catch((error) => active && setState((prev) => ({ ...prev, loading: false, error: error.message })))
+        .finally(() => {
+          busy.current = false;
+          if (active && again.current) { again.current = false; load(); }
+        });
+    };
+    loadRef.current = load;
+    load();
+    return () => { active = false; busy.current = false; again.current = false; };
+  }, [token]);
+
+  useEffect(() => { if (tick) loadRef.current(); }, [tick]);
 
   useEffect(() => {
     const timer = setInterval(() => setTick((n) => n + 1), REFRESH_MS);
@@ -120,15 +137,30 @@ export function useApi(token, path, { every = 0, enabled = true } = {}) {
   const [tick, setTick] = useState(0);
   const [refreshing, setRefreshing] = useState(false); // true only while a manual reload() is running
 
+  const busy = useRef(false);
+  const again = useRef(false);
+  const loadRef = useRef(() => {});
   useEffect(() => {
     if (!enabled || !token) return undefined;
     let active = true;
-    staffRequest(token, path)
-      .then((data) => { lastAnswers.set(key, data); if (active) setState({ data, loading: false, error: "" }); })
-      .catch((error) => active && setState((prev) => ({ ...prev, loading: false, error: error.message })))
-      .finally(() => { if (active) window.setTimeout(() => setRefreshing(false), 500); }); // short pause so the spinner is seen
-    return () => { active = false; };
-  }, [token, path, enabled, tick, key]);
+    const load = () => {
+      if (busy.current) { again.current = true; return; }   // a slow answer is kept, not thrown away
+      busy.current = true;
+      staffRequest(token, path)
+        .then((data) => { lastAnswers.set(key, data); if (active) setState({ data, loading: false, error: "" }); })
+        .catch((error) => active && setState((prev) => ({ ...prev, loading: false, error: error.message })))
+        .finally(() => {
+          busy.current = false;
+          if (active) window.setTimeout(() => setRefreshing(false), 500); // short pause so the spinner is seen
+          if (active && again.current) { again.current = false; load(); }
+        });
+    };
+    loadRef.current = load;
+    load();
+    return () => { active = false; busy.current = false; again.current = false; };
+  }, [token, path, enabled, key]);
+
+  useEffect(() => { if (tick) loadRef.current(); }, [tick]);
 
   // Coming back to this tab or window loads the list again.
   useEffect(() => {
