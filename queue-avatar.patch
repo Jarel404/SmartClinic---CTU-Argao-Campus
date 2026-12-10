@@ -1,0 +1,70 @@
+diff --git a/Backend/app/repositories/clinic_repository.py b/Backend/app/repositories/clinic_repository.py
+index c2a47e4..85ce2c2 100644
+--- a/Backend/app/repositories/clinic_repository.py
++++ b/Backend/app/repositories/clinic_repository.py
+@@ -17,7 +17,11 @@ _VISIT_SELECT = """
+     SELECT v.visit_id, v.patient_id, p.id_number, p.full_name, p.patient_type, p.phone,
+            v.reason, v.stage, v.scheduled_time, a.booking_reference, a.service,
+            v.visit_date, v.checked_in_at,
+-           CASE WHEN LEN(p.photo_url) > 0 THEN 1 ELSE 0 END, p.updated_at
++           CASE WHEN LEN(p.photo_url) > 0 OR EXISTS (
++                    SELECT 1 FROM dbo.patients p2
++                    WHERE (p2.account_id = p.account_id OR LOWER(p2.id_number) = LOWER(p.id_number))
++                      AND LEN(p2.photo_url) > 0
++                ) THEN 1 ELSE 0 END, p.updated_at
+     FROM dbo.visits v
+     JOIN dbo.patients p ON p.patient_id = v.patient_id
+     LEFT JOIN dbo.appointments a ON a.appointment_id = v.appointment_id
+@@ -608,4 +612,16 @@ def get_queue_photo(patient_id: int, visit_date: str) -> str:
+             patient_id, date.fromisoformat(visit_date),
+         )
+         row = cursor.fetchone()
+-        return (row[0] or "") if row else ""
++        if not row:
++            return ""
++        if row[0]:
++            return row[0]
++        # The visit's row may have no photo while the same person's profile row has one.
++        cursor.execute(
++            "SELECT p2.photo_url FROM dbo.patients p "
++            "JOIN dbo.patients p2 ON p2.account_id = p.account_id OR LOWER(p2.id_number) = LOWER(p.id_number) "
++            "WHERE p.patient_id = ? AND LEN(p2.photo_url) > 0 ORDER BY p2.updated_at DESC",
++            patient_id,
++        )
++        other = cursor.fetchone()
++        return (other[0] or "") if other else ""
+diff --git a/Backend/tests/test_sql_queries.py b/Backend/tests/test_sql_queries.py
+index 64b623f..79154d6 100644
+--- a/Backend/tests/test_sql_queries.py
++++ b/Backend/tests/test_sql_queries.py
+@@ -186,3 +186,30 @@ def test_text_columns_come_back_as_text_and_login_works(sql_db):
+     account = account_repository.get_account_by_id("ctu-2026-0001")  # any letter case finds the account
+     assert isinstance(account["password_hash"], str) and isinstance(account["full_name"], str)
+     assert bcrypt.checkpw(b"Patient123!", account["password_hash"].encode())
++
++
++def test_queue_avatar_falls_back_to_the_profile_photo_of_the_same_account(sql_db):
++    """A visit on a patient row without a photo still shows the photo saved on the same account's profile row."""
++    from contextlib import closing
++    from app.repositories.clinic_repository import get_connection
++
++    client = TestClient(app)
++    nurse, patient = login(client, "nurse"), login(client, "user")
++    photo = "data:image/png;base64,iVBORw0KGgo="
++    assert client.patch("/api/me/profile", json={**PROFILE, "photoUrl": photo}, headers=patient).status_code == 200
++
++    with closing(get_connection()) as connection, connection:
++        cursor = connection.cursor()
++        cursor.execute(
++            "INSERT INTO dbo.patients (id_number, account_id, full_name, patient_type) "
++            "SELECT NULL, account_id, 'Bare Row', 'Student' FROM dbo.accounts WHERE LOWER(id_number) = LOWER('CTU-2026-0001')"
++        )
++        cursor.execute("SELECT patient_id FROM dbo.patients WHERE full_name = 'Bare Row'")
++        bare_id = cursor.fetchone()[0]
++    from app.repositories import clinic_repository as repo
++    repo.create_visit(bare_id, date.today().isoformat(), None, "Checkup", "Check-In", None)
++
++    entry = next(p for p in client.get("/api/clinic/queue", headers=nurse).json()["patients"] if p["patientId"] == bare_id)
++    assert entry["hasPhoto"] is True
++    got = client.get(f"/api/clinic/patients/{bare_id}/photo", headers=nurse)
++    assert got.status_code == 200 and got.json() == {"photoUrl": photo}

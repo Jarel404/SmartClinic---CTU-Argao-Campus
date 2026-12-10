@@ -186,3 +186,30 @@ def test_text_columns_come_back_as_text_and_login_works(sql_db):
     account = account_repository.get_account_by_id("ctu-2026-0001")  # any letter case finds the account
     assert isinstance(account["password_hash"], str) and isinstance(account["full_name"], str)
     assert bcrypt.checkpw(b"Patient123!", account["password_hash"].encode())
+
+
+def test_queue_avatar_falls_back_to_the_profile_photo_of_the_same_account(sql_db):
+    """A visit on a patient row without a photo still shows the photo saved on the same account's profile row."""
+    from contextlib import closing
+    from app.repositories.clinic_repository import get_connection
+
+    client = TestClient(app)
+    nurse, patient = login(client, "nurse"), login(client, "user")
+    photo = "data:image/png;base64,iVBORw0KGgo="
+    assert client.patch("/api/me/profile", json={**PROFILE, "photoUrl": photo}, headers=patient).status_code == 200
+
+    with closing(get_connection()) as connection, connection:
+        cursor = connection.cursor()
+        cursor.execute(
+            "INSERT INTO dbo.patients (id_number, account_id, full_name, patient_type) "
+            "SELECT NULL, account_id, 'Bare Row', 'Student' FROM dbo.accounts WHERE LOWER(id_number) = LOWER('CTU-2026-0001')"
+        )
+        cursor.execute("SELECT patient_id FROM dbo.patients WHERE full_name = 'Bare Row'")
+        bare_id = cursor.fetchone()[0]
+    from app.repositories import clinic_repository as repo
+    repo.create_visit(bare_id, date.today().isoformat(), None, "Checkup", "Check-In", None)
+
+    entry = next(p for p in client.get("/api/clinic/queue", headers=nurse).json()["patients"] if p["patientId"] == bare_id)
+    assert entry["hasPhoto"] is True
+    got = client.get(f"/api/clinic/patients/{bare_id}/photo", headers=nurse)
+    assert got.status_code == 200 and got.json() == {"photoUrl": photo}

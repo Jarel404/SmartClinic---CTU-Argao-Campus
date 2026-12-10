@@ -17,7 +17,11 @@ _VISIT_SELECT = """
     SELECT v.visit_id, v.patient_id, p.id_number, p.full_name, p.patient_type, p.phone,
            v.reason, v.stage, v.scheduled_time, a.booking_reference, a.service,
            v.visit_date, v.checked_in_at,
-           CASE WHEN LEN(p.photo_url) > 0 THEN 1 ELSE 0 END, p.updated_at
+           CASE WHEN LEN(p.photo_url) > 0 OR EXISTS (
+                    SELECT 1 FROM dbo.patients p2
+                    WHERE (p2.account_id = p.account_id OR LOWER(p2.id_number) = LOWER(p.id_number))
+                      AND LEN(p2.photo_url) > 0
+                ) THEN 1 ELSE 0 END, p.updated_at
     FROM dbo.visits v
     JOIN dbo.patients p ON p.patient_id = v.patient_id
     LEFT JOIN dbo.appointments a ON a.appointment_id = v.appointment_id
@@ -608,4 +612,16 @@ def get_queue_photo(patient_id: int, visit_date: str) -> str:
             patient_id, date.fromisoformat(visit_date),
         )
         row = cursor.fetchone()
-        return (row[0] or "") if row else ""
+        if not row:
+            return ""
+        if row[0]:
+            return row[0]
+        # The visit's row may have no photo while the same person's profile row has one.
+        cursor.execute(
+            "SELECT p2.photo_url FROM dbo.patients p "
+            "JOIN dbo.patients p2 ON p2.account_id = p.account_id OR LOWER(p2.id_number) = LOWER(p.id_number) "
+            "WHERE p.patient_id = ? AND LEN(p2.photo_url) > 0 ORDER BY p2.updated_at DESC",
+            patient_id,
+        )
+        other = cursor.fetchone()
+        return (other[0] or "") if other else ""
