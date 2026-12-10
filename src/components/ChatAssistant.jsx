@@ -102,7 +102,7 @@ const css = `
 .ca-ideas { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; }
 .ca-ideas button { min-height:44px; padding:0 12px; border:1.5px solid #b9d3f3; border-radius:999px; background:#fff; color:#0b4fa0; font:500 .8rem 'Poppins', system-ui, sans-serif; cursor:pointer; text-align:left; }
 .ca-panel form { display:flex; gap:8px; padding:10px 12px; border-top:1px solid #dbe7f6; background:#fff; }
-.ca-panel form input { flex:1; min-width:0; height:44px; padding:0 12px; border:1.5px solid #c7d6ea; border-radius:10px; font:400 16px 'Poppins', system-ui, sans-serif; color:#12315c; }
+.ca-panel form input { flex:1; min-width:0; height:44px; padding:0 12px; border:1.5px solid #c7d6ea; border-radius:10px; font:400 16px 'Poppins', system-ui, sans-serif; color:#000; background:#F8F8FF; }
 .ca-panel form input:focus { outline:none; border-color:#0b72e7; box-shadow:0 0 0 3px #0b72e733; }
 .ca-panel form button { min-width:64px; height:44px; border:0; border-radius:10px; background:#0b72e7; color:#fff; font:600 .88rem 'Poppins', system-ui, sans-serif; cursor:pointer; }
 .ca-panel form button:disabled { background:#9fbfe8; cursor:not-allowed; }
