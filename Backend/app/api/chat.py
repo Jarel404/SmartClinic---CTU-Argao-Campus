@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from app.core import rate_limit
 from app.services import chat_service
 
-router = APIRouter()
+router = APIRouter(tags=["Assistant"])
 
 
 class ChatTurn(BaseModel):

@@ -4,7 +4,7 @@ from app.api.auth import AuthenticatedSession, require_session
 from app.models.clearance import ChecklistIn, ClearanceOpenIn, DecisionIn
 from app.services import clearance_service
 
-router = APIRouter()
+router = APIRouter(tags=["Clearance"])
 
 
 def _role(*roles: str, message: str):

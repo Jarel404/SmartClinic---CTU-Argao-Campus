@@ -4,7 +4,7 @@ from app.api.auth import require_staff
 from app.models.medicines import MedicineCreate, MedicineUpdate, Restock
 from app.services import inventory_service
 
-router = APIRouter()
+router = APIRouter(tags=["Inventory"])
 
 
 def _only(*roles: str):

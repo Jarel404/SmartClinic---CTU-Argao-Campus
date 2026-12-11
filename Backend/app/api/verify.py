@@ -3,7 +3,7 @@ from fastapi import APIRouter, Path, Request
 from app.core import rate_limit
 from app.services import verify_service
 
-router = APIRouter()
+router = APIRouter(tags=["Verification"])
 
 
 @router.get("/verify/{code}")

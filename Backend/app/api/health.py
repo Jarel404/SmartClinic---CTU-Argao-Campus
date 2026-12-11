@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException
 
 from app.core.database import DatabaseError, get_connection
 
-router = APIRouter()
+router = APIRouter(tags=["Health"])
 
 
 @router.get("/health")

@@ -4,7 +4,7 @@ from app.api.auth import require_staff
 from app.models.admin import ActiveChange, DutyChange, StaffCreate
 from app.services import audit_service, staff_service
 
-router = APIRouter()
+router = APIRouter(tags=["Admin"])
 
 
 def admin_only(user: dict = Depends(require_staff)) -> dict:

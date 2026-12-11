@@ -4,7 +4,7 @@ from app.api.auth import require_staff
 from app.models.exam_schedule import ExamScheduleIn
 from app.services import exam_schedule_service
 
-router = APIRouter()
+router = APIRouter(tags=["Exam Schedule"])
 
 
 def _schedule_editor(user: dict = Depends(require_staff)) -> dict:

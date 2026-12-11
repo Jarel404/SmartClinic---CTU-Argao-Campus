@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, Path
 from app.api.auth import AuthenticatedSession, require_session
 from app.services import notification_service
 
-router = APIRouter()
+router = APIRouter(tags=["Notifications"])
 
 
 @router.get("/notifications")

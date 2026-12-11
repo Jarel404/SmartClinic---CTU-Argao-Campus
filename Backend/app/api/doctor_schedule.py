@@ -4,7 +4,7 @@ from app.api.auth import require_staff
 from app.models.doctor_schedule import DoctorAvailabilityIn
 from app.services import doctor_schedule_service
 
-router = APIRouter()
+router = APIRouter(tags=["Doctor Schedule"])
 
 
 def _editor(user: dict = Depends(require_staff)) -> dict:

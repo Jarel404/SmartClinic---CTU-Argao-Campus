@@ -4,7 +4,7 @@ from app.api.auth import AuthenticatedSession, require_session
 from app.models.documents import DeclineIn, DocumentRequestIn, IssueIn
 from app.services import document_service
 
-router = APIRouter()
+router = APIRouter(tags=["Documents"])
 
 
 def _patient(session: AuthenticatedSession = Depends(require_session)) -> dict:

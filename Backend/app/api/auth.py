@@ -20,7 +20,7 @@ from app.services.auth_service import (
     verify_password_reset,
 )
 
-router = APIRouter()
+router = APIRouter(tags=["Auth"])
 bearer_scheme = HTTPBearer(auto_error=False)
 STAFF_ROLES = {"admin", "secretary", "nurse", "doctor"}
 

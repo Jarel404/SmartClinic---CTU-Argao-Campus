@@ -4,7 +4,7 @@ from app.api.auth import require_staff
 from app.models.announcements import AnnouncementIn
 from app.services import announcement_service
 
-router = APIRouter()
+router = APIRouter(tags=["Announcements"])
 
 
 def _secretary(user: dict = Depends(require_staff)) -> dict:

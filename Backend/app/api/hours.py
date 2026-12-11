@@ -4,7 +4,7 @@ from app.api.auth import require_staff
 from app.models.hours import HoursUpdate
 from app.services import hours_service
 
-router = APIRouter()
+router = APIRouter(tags=["Clinic Hours"])
 
 
 @router.get("/hours")

@@ -17,7 +17,7 @@ from app.models.clinic import (
 from app.services import auth_service, clinic_service
 from app.services.auth_service import AuthenticatedSession
 
-router = APIRouter()
+router = APIRouter(tags=["Clinic"])
 
 
 def _only(*roles: str):

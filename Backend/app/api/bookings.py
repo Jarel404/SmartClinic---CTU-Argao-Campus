@@ -16,7 +16,7 @@ from app.services.booking_service import (
     update_booking,
 )
 
-router = APIRouter()
+router = APIRouter(tags=["Bookings"])
 
 
 @router.get("/services")
