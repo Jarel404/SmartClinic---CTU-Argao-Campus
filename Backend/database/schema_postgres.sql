@@ -332,6 +332,9 @@ ALTER TABLE dbo.document_requests ADD COLUMN IF NOT EXISTS attachment_data BYTEA
 
 ALTER TABLE dbo.visits ADD COLUMN IF NOT EXISTS removed_at TIMESTAMP(3) NULL;
 ALTER TABLE dbo.medicines ADD COLUMN IF NOT EXISTS removed_at TIMESTAMP(3) NULL;
+-- A visit the nurse finished without a doctor keeps what happened (outcome) and a short note.
+ALTER TABLE dbo.visits ADD COLUMN IF NOT EXISTS outcome CITEXT NULL;
+ALTER TABLE dbo.visits ADD COLUMN IF NOT EXISTS outcome_note CITEXT NULL;
 ALTER TABLE dbo.document_requests ADD COLUMN IF NOT EXISTS hidden_by_patient SMALLINT NOT NULL DEFAULT (0);
 ALTER TABLE dbo.document_requests ADD COLUMN IF NOT EXISTS hidden_by_staff SMALLINT NOT NULL DEFAULT (0);
 /* Audit log: what kind of event each activity_log row is (login, document, queue ...). */

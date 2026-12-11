@@ -1,0 +1,436 @@
+diff --git a/Backend/app/api/clinic.py b/Backend/app/api/clinic.py
+index fde90c1..70a57b8 100644
+--- a/Backend/app/api/clinic.py
++++ b/Backend/app/api/clinic.py
+@@ -3,6 +3,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Path
+ from app.api.auth import require_session, require_staff
+ from app.models.clinic import (
+     BookingCheckIn,
++    CompleteVisit,
+     ConsultationIn,
+     EmailCodeRequest,
+     EmailConfirmRequest,
+@@ -96,6 +97,15 @@ def move_visit(
+     return clinic_service.change_stage(user, visit_id, request.stage)
+ 
+ 
++@router.post("/clinic/visits/{visit_id}/complete")
++def complete_visit(
++    visit_id: int = Path(..., ge=1),
++    request: CompleteVisit = Body(...),
++    user: dict = Depends(_only("nurse")),
++) -> dict:
++    return clinic_service.complete_visit(user, visit_id, request.outcome, request.note)
++
++
+ @router.post("/clinic/visits/{visit_id}/vitals", status_code=201)
+ def add_vitals(
+     visit_id: int = Path(..., ge=1),
+diff --git a/Backend/app/models/clinic.py b/Backend/app/models/clinic.py
+index e581e08..869fd31 100644
+--- a/Backend/app/models/clinic.py
++++ b/Backend/app/models/clinic.py
+@@ -31,6 +31,11 @@ class StageChange(BaseModel):
+     stage: Stage
+ 
+ 
++class CompleteVisit(BaseModel):
++    outcome: Literal["Treated by nurse", "Advice given", "Medicine given", "Referred elsewhere"]
++    note: str = Field(..., min_length=3, max_length=500)
++
++
+ class BookingCheckIn(BaseModel):
+     reference: str = Field(..., min_length=1, max_length=20)
+     idNumber: Optional[str] = Field(default="", max_length=50)
+diff --git a/Backend/app/repositories/clinic_repository.py b/Backend/app/repositories/clinic_repository.py
+index 85ce2c2..47c04fa 100644
+--- a/Backend/app/repositories/clinic_repository.py
++++ b/Backend/app/repositories/clinic_repository.py
+@@ -21,7 +21,8 @@ _VISIT_SELECT = """
+                     SELECT 1 FROM dbo.patients p2
+                     WHERE (p2.account_id = p.account_id OR LOWER(p2.id_number) = LOWER(p.id_number))
+                       AND LEN(p2.photo_url) > 0
+-                ) THEN 1 ELSE 0 END, p.updated_at
++                ) THEN 1 ELSE 0 END, p.updated_at,
++           v.outcome, v.outcome_note
+     FROM dbo.visits v
+     JOIN dbo.patients p ON p.patient_id = v.patient_id
+     LEFT JOIN dbo.appointments a ON a.appointment_id = v.appointment_id
+@@ -46,6 +47,8 @@ def _visit_from_row(row) -> dict:
+         # The photo itself is not sent with the queue; staff fetch it once per version.
+         "has_photo": bool(row[13]),
+         "photo_version": row[14].isoformat() if row[14] else "",
++        "outcome": row[15] or "",
++        "outcome_note": row[16] or "",
+     }
+ 
+ 
+@@ -340,6 +343,19 @@ def set_stage(visit_id: int, stage: str) -> None:
+             )
+ 
+ 
++def complete_by_nurse(visit_id: int, outcome: str, note: str) -> bool:
++    """Closes a visit the nurse handled alone. False when it is no longer With Nurse."""
++    with closing(get_connection()) as connection:
++        with connection:
++            cursor = connection.cursor()
++            cursor.execute(
++                "UPDATE dbo.visits SET stage = N'Done', completed_at = SYSUTCDATETIME(), outcome = ?, outcome_note = ? "
++                "WHERE visit_id = ? AND stage = N'With Nurse' AND removed_at IS NULL",
++                outcome, note, visit_id,
++            )
++            return cursor.rowcount == 1
++
++
+ def remove_visit(visit_id: int) -> bool:
+     """Hides a patient who has not been seen yet. The row stays in the database.
+ 
+diff --git a/Backend/app/services/clinic_service.py b/Backend/app/services/clinic_service.py
+index 5e5a17e..d476c71 100644
+--- a/Backend/app/services/clinic_service.py
++++ b/Backend/app/services/clinic_service.py
+@@ -271,6 +271,8 @@ def _queue_entry(visit: dict) -> dict:
+         "appointmentReference": visit["appointment_reference"],
+         "hasPhoto": visit.get("has_photo", False),
+         "photoVersion": visit.get("photo_version", ""),
++        "outcome": visit.get("outcome", ""),
++        "outcomeNote": visit.get("outcome_note", ""),
+     }
+ 
+ 
+@@ -450,6 +452,27 @@ def change_stage(user: dict, visit_id: int, stage: str) -> dict:
+     return {"message": text}
+ 
+ 
++def complete_visit(user: dict, visit_id: int, outcome: str, note: str) -> dict:
++    """The nurse closes a visit that needs no doctor. Vitals must be on record first."""
++    visit = _visit_or_404(visit_id)
++    if visit["stage"] != "With Nurse":
++        raise HTTPException(
++            status_code=409,
++            detail=f"{visit['name']} is now at {visit['stage']}. Refresh to see the latest queue.",
++        )
++    if not repo.has_vitals(visit_id):
++        raise HTTPException(status_code=409, detail="Record the patient's vitals first.")
++    note = note.strip()
++    if len(note) < 3:
++        raise HTTPException(status_code=400, detail="Write a short note about what was done.")
++    if not repo.complete_by_nurse(visit_id, outcome, note):
++        raise HTTPException(status_code=409, detail="That visit changed. Refresh the queue.")
++    text = f"{visit['name']}'s visit was completed by the nurse ({outcome})"
++    _log(user, text)
++    notify(visit["id_number"], "Your visit is complete. Thank you!", "queue")
++    return {"message": f"{visit['name']}'s visit is complete."}
++
++
+ def _read_vitals(request) -> dict:
+     values: dict = {}
+     pressure = (request.bloodPressure or "").strip()
+diff --git a/Backend/database/schema.sql b/Backend/database/schema.sql
+index fabc410..8d46d53 100644
+--- a/Backend/database/schema.sql
++++ b/Backend/database/schema.sql
+@@ -444,6 +444,11 @@ IF COL_LENGTH(N'dbo.visits', N'removed_at') IS NULL ALTER TABLE dbo.visits ADD r
+ GO
+ IF COL_LENGTH(N'dbo.medicines', N'removed_at') IS NULL ALTER TABLE dbo.medicines ADD removed_at DATETIME2(3) NULL;
+ GO
++/* A visit the nurse finished without a doctor keeps what happened (outcome) and a short note. */
++IF COL_LENGTH(N'dbo.visits', N'outcome') IS NULL ALTER TABLE dbo.visits ADD outcome NVARCHAR(40) NULL;
++GO
++IF COL_LENGTH(N'dbo.visits', N'outcome_note') IS NULL ALTER TABLE dbo.visits ADD outcome_note NVARCHAR(500) NULL;
++GO
+ IF COL_LENGTH(N'dbo.document_requests', N'hidden_by_patient') IS NULL
+     ALTER TABLE dbo.document_requests ADD hidden_by_patient BIT NOT NULL CONSTRAINT DF_docreq_hide_patient DEFAULT (0);
+ GO
+diff --git a/Backend/database/schema_postgres.sql b/Backend/database/schema_postgres.sql
+index c6238ad..2f789a9 100644
+--- a/Backend/database/schema_postgres.sql
++++ b/Backend/database/schema_postgres.sql
+@@ -332,6 +332,9 @@ ALTER TABLE dbo.document_requests ADD COLUMN IF NOT EXISTS attachment_data BYTEA
+ 
+ ALTER TABLE dbo.visits ADD COLUMN IF NOT EXISTS removed_at TIMESTAMP(3) NULL;
+ ALTER TABLE dbo.medicines ADD COLUMN IF NOT EXISTS removed_at TIMESTAMP(3) NULL;
++-- A visit the nurse finished without a doctor keeps what happened (outcome) and a short note.
++ALTER TABLE dbo.visits ADD COLUMN IF NOT EXISTS outcome CITEXT NULL;
++ALTER TABLE dbo.visits ADD COLUMN IF NOT EXISTS outcome_note CITEXT NULL;
+ ALTER TABLE dbo.document_requests ADD COLUMN IF NOT EXISTS hidden_by_patient SMALLINT NOT NULL DEFAULT (0);
+ ALTER TABLE dbo.document_requests ADD COLUMN IF NOT EXISTS hidden_by_staff SMALLINT NOT NULL DEFAULT (0);
+ /* Audit log: what kind of event each activity_log row is (login, document, queue ...). */
+diff --git a/Backend/tests/conftest.py b/Backend/tests/conftest.py
+index 24389da..e5c5916 100644
+--- a/Backend/tests/conftest.py
++++ b/Backend/tests/conftest.py
+@@ -223,6 +223,7 @@ def fake_database(monkeypatch):
+             "service": booking["service"] if booking else None,
+             "visit_date": v["visit_date"], "checked_in_at": v["checked_in_at"],
+             "has_photo": bool(patient.get("photoUrl")), "photo_version": "v1" if patient.get("photoUrl") else "",
++            "outcome": v.get("outcome", ""), "outcome_note": v.get("outcome_note", ""),
+         }
+ 
+     def get_queue_photo(patient_id, visit_date):
+@@ -271,6 +272,13 @@ def fake_database(monkeypatch):
+         visit["stage"] = stage
+         visit["completed_at"] = _utcnow() if stage == "Done" else None
+ 
++    def complete_by_nurse(visit_id, outcome, note):
++        visit = next(v for v in visits if v["visit_id"] == visit_id)
++        if visit["stage"] != "With Nurse" or visit.get("removed"):
++            return False
++        visit.update(stage="Done", completed_at=_utcnow(), outcome=outcome, outcome_note=note)
++        return True
++
+     def visit_durations(first_day):
+         return [(v["checked_in_at"], v["completed_at"]) for v in visits
+                 if v["stage"] == "Done" and v.get("completed_at") and not v.get("removed") and v["visit_date"] >= first_day]
+@@ -338,7 +346,7 @@ def fake_database(monkeypatch):
+         "get_profile": get_profile, "upsert_profile": upsert_profile,
+         "get_queue_photo": get_queue_photo, "find_active_visit": find_active_visit, "create_visit": create_visit, "get_visit": get_visit,
+         "list_visits": list_visits, "list_finished_visits_for": list_finished, "update_visit": update_visit,
+-        "set_stage": set_stage, "visit_durations": visit_durations, "remove_visit": remove_visit, "get_appointment": get_appointment, "add_vitals": add_vitals,
++        "set_stage": set_stage, "complete_by_nurse": complete_by_nurse, "visit_durations": visit_durations, "remove_visit": remove_visit, "get_appointment": get_appointment, "add_vitals": add_vitals,
+         "list_vitals": list_vitals, "has_vitals": has_vitals, "add_consultation": add_consultation,
+         "list_consultations": list_consultations, "add_activity": add_activity, "list_activity": list_activity,
+         "search_audit": search_audit,
+diff --git a/Backend/tests/sql_support.py b/Backend/tests/sql_support.py
+index 21a055e..c7408e4 100644
+--- a/Backend/tests/sql_support.py
++++ b/Backend/tests/sql_support.py
+@@ -139,7 +139,7 @@ def create_database() -> sqlite3.Connection:
+         r"ALTER TABLE dbo\.(\w+)\s+ADD (\w+) (\w+(?:\(\d+\))?)([^;]*);", part9, re.S
+     ):
+         default = " NOT NULL DEFAULT 0" if "NOT NULL" in extra else ""
+-        database.execute(f"ALTER TABLE {table} ADD COLUMN {column} {'INTEGER' if kind == 'BIT' else 'TIMESTAMP'}{default}")
++        database.execute(f"ALTER TABLE {table} ADD COLUMN {column} { {'BIT': 'INTEGER', 'NVARCHAR': 'TEXT'}.get(kind.split('(')[0], 'TIMESTAMP') }{default}")
+     for label, day, opens, closes in DEFAULT_HOURS:
+         database.execute(
+             "INSERT INTO clinic_hours (label, day_of_week, open_time, close_time) VALUES (?, ?, ?, ?)",
+diff --git a/Backend/tests/test_clinic.py b/Backend/tests/test_clinic.py
+index 384bfb6..3658b53 100644
+--- a/Backend/tests/test_clinic.py
++++ b/Backend/tests/test_clinic.py
+@@ -206,3 +206,41 @@ def test_queue_photos_belong_to_the_waiting_patients_and_are_staff_only():
+     assert client.get("/api/clinic/patients/9999/photo", headers=nurse).status_code == 404
+     assert client.get(f"/api/clinic/patients/{owner}/photo").status_code == 401
+     assert client.get(f"/api/clinic/patients/{owner}/photo", headers=patient).status_code == 403
++
++
++def _with_nurse(client, secretary, nurse, **fields):
++    visit_id = add_patient(client, secretary, **fields)
++    assert client.post(f"/api/clinic/visits/{visit_id}/stage", json={"stage": "With Nurse"}, headers=secretary).status_code == 200
++    return visit_id
++
++
++def test_nurse_can_complete_a_visit_without_a_doctor():
++    client = TestClient(app)
++    secretary, nurse, doctor, patient = login(client, "secretary"), login(client, "nurse"), login(client, "doctor"), login(client, "user")
++    visit_id = _with_nurse(client, secretary, nurse)
++    url = f"/api/clinic/visits/{visit_id}/complete"
++    body = {"outcome": "Advice given", "note": "Rest and fluids"}
++
++    assert client.post(url, json=body, headers=nurse).status_code == 409                       # vitals first
++    client.post(f"/api/clinic/visits/{visit_id}/vitals", json={"bloodPressure": "120/80", "temperature": "36.6"}, headers=nurse)
++    assert client.post(url, json=body, headers=secretary).status_code == 403                   # only the nurse
++    assert client.post(url, json=body, headers=doctor).status_code == 403
++    assert client.post(url, json={"outcome": "Advice given", "note": " "}, headers=nurse).status_code == 422
++    assert client.post(url, json={"outcome": "Made up", "note": "xxx"}, headers=nurse).status_code == 422
++
++    done = client.post(url, json=body, headers=nurse)
++    assert done.status_code == 200, done.text
++    entry = next(p for p in client.get("/api/clinic/queue", headers=nurse).json()["patients"] if p["visitId"] == visit_id)
++    assert entry["assigned"] == "Done" and entry["outcome"] == "Advice given" and entry["outcomeNote"] == "Rest and fluids"
++    assert client.post(url, json=body, headers=nurse).status_code == 409                       # cannot be completed twice
++    assert any("completed by the nurse" in a["text"] for a in client.get("/api/clinic/queue", headers=nurse).json()["activity"])
++    messages = [n["message"] for n in client.get("/api/notifications", headers=patient).json().get("notifications", [])]
++    assert any("visit is complete" in m for m in messages)
++
++
++def test_a_visit_not_with_the_nurse_cannot_be_completed_by_the_nurse():
++    client = TestClient(app)
++    secretary, nurse = login(client, "secretary"), login(client, "nurse")
++    visit_id = add_patient(client, secretary)                                                  # still at check-in
++    response = client.post(f"/api/clinic/visits/{visit_id}/complete", json={"outcome": "Treated by nurse", "note": "done"}, headers=nurse)
++    assert response.status_code == 409
+diff --git a/Backend/tests/test_sql_queries.py b/Backend/tests/test_sql_queries.py
+index 79154d6..6011947 100644
+--- a/Backend/tests/test_sql_queries.py
++++ b/Backend/tests/test_sql_queries.py
+@@ -213,3 +213,17 @@ def test_queue_avatar_falls_back_to_the_profile_photo_of_the_same_account(sql_db
+     assert entry["hasPhoto"] is True
+     got = client.get(f"/api/clinic/patients/{bare_id}/photo", headers=nurse)
+     assert got.status_code == 200 and got.json() == {"photoUrl": photo}
++
++
++def test_nurse_completes_a_visit_on_real_sql(sql_db):
++    client = TestClient(app)
++    secretary, nurse = login(client, "secretary"), login(client, "nurse")
++    visit_id = add_patient(client, secretary)
++    client.post(f"/api/clinic/visits/{visit_id}/stage", json={"stage": "With Nurse"}, headers=secretary)
++    client.post(f"/api/clinic/visits/{visit_id}/vitals", json={"temperature": "36.6"}, headers=nurse)
++
++    body = {"outcome": "Medicine given", "note": "Paracetamol for fever"}
++    assert client.post(f"/api/clinic/visits/{visit_id}/complete", json=body, headers=nurse).status_code == 200
++    entry = next(p for p in client.get("/api/clinic/queue", headers=nurse).json()["patients"] if p["visitId"] == visit_id)
++    assert (entry["assigned"], entry["outcome"], entry["outcomeNote"]) == ("Done", "Medicine given", "Paracetamol for fever")
++    assert client.post(f"/api/clinic/visits/{visit_id}/complete", json=body, headers=nurse).status_code == 409
+diff --git a/src/components/NurseDashboard.jsx b/src/components/NurseDashboard.jsx
+index 7ec6bcd..5065859 100644
+--- a/src/components/NurseDashboard.jsx
++++ b/src/components/NurseDashboard.jsx
+@@ -50,7 +50,10 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
+   const actionFor = (patient) => {
+     if (patient.assigned !== "With Nurse") return null;
+     return checkupOf(patient)
+-      ? { label: "Send to doctor", onClick: () => moveTo(patient, "With Doctor") }
++      ? {
++          label: "Send to doctor", onClick: () => moveTo(patient, "With Doctor"),
++          secondary: { label: "Complete visit", onClick: () => open("complete", patient), title: "Finish the visit without a doctor" },
++        }
+       : { label: "Record vitals", onClick: () => open("checkup", patient) };
+   };
+ 
+@@ -101,6 +104,32 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
+     notify(flags.length ? `Checkup recorded for ${patient.name} (${flags.join(", ").toLowerCase()})` : `Checkup recorded for ${patient.name}`);
+   };
+ 
++  const finishVisit = async (event) => {
++    event.preventDefault();
++    const form = new FormData(event.currentTarget);
++    const patient = patients.find((p) => p.id === modal.data.id) || modal.data;
++    const outcome = form.get("outcome");
++    const note = String(form.get("note") || "").trim();
++    if (note.length < 3) return setFormError("Write a short note about what was done.");
++    const flags = flagsFor(patient);
++    const yes = await confirmAction({
++      title: "Complete this visit?",
++      message: flags.length
++        ? `${patient.name}'s readings need attention (${flags.join(", ").toLowerCase()}). The visit will be closed without a doctor.`
++        : `${patient.name}'s visit will be closed without a doctor and leave the queue.`,
++      confirmLabel: "Yes, complete visit",
++    });
++    if (!yes) return;
++    try {
++      await runAction({ pending: "Completing the visit...", success: "Visit completed" },
++        () => queue.actions.completeVisit(patient.visitId, { outcome, note }));
++    } catch (error) {
++      return setFormError(error.message);
++    }
++    setSuccess(`${patient.name}'s visit is complete.`);
++    notify(`${patient.name}'s visit was completed by the nurse (${outcome})`);
++  };
++
+   const modalBody = () => {
+     if (!modal) return null;
+     if (success) return <SuccessBody text={success} onDone={close} />;
+@@ -130,6 +159,30 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
+       );
+     }
+ 
++    if (modal.type === "complete") {
++      const patient = patients.find((p) => p.id === modal.data.id) || modal.data;
++      const flags = flagsFor(patient);
++      return (
++        <>
++          <p className="ad-kicker">Without a doctor</p><h2>Complete visit</h2>
++          <p className="ad-muted">{patient.name} ({patient.displayId}) will be marked done and the patient is notified. Use this when no doctor consultation is needed.</p>
++          {flags.length > 0 && <p className="ad-error" role="alert">Readings need attention: {flags.join(", ").toLowerCase()}. Consider sending this patient to the doctor.</p>}
++          <form className="ad-form" onSubmit={finishVisit} noValidate>
++            <label className="wide">What happened
++              <select name="outcome" defaultValue="Treated by nurse">
++                <option>Treated by nurse</option>
++                <option>Advice given</option>
++                <option>Medicine given</option>
++                <option>Referred elsewhere</option>
++              </select>
++            </label>
++            <label className="wide">Note (required)<textarea name="note" maxLength={500} placeholder="What was done, for example: BP rechecked, advised rest and fluids" /></label>
++            <FormEnd error={formError} onCancel={close} saveLabel="Complete visit" />
++          </form>
++        </>
++      );
++    }
++
+     if (modal.type === "patientInfo") {
+       const patient = patients.find((p) => p.id === modal.data.id) || modal.data;
+       const checkup = checkupOf(patient);
+@@ -148,6 +201,10 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
+             <button type="button" disabled={patient.assigned !== "With Nurse"} onClick={() => open("checkup", patient)}>
+               {checkup ? "Record again" : "Record vitals"}
+             </button>
++            {patient.assigned === "With Nurse" && (
++              <button type="button" disabled={!checkup} title={checkup ? "Finish the visit without a doctor" : "Record vital signs first"}
++                onClick={() => open("complete", patient)}>Complete visit</button>
++            )}
+             <button type="button" className="save" disabled={!action || !checkup} title={checkup ? "" : "Record vital signs first"}
+               onClick={() => { action.onClick(); close(); }}>
+               {patient.assigned === "With Nurse" ? "Send to doctor →" : "Not with nurse"}
+@@ -160,7 +217,7 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
+     return <RecordBody doc={modal.data} canRead onClose={close} />;
+   };
+ 
+-  const modalNames = { checkup: "Record vital signs", patientInfo: "Patient details", documentView: "Checkup" };
++  const modalNames = { checkup: "Record vital signs", patientInfo: "Patient details", documentView: "Checkup", complete: "Complete visit" };
+   const first = mine[0];
+   const needsVitals = first && !checkupOf(first);
+ 
+diff --git a/src/components/StaffShared.jsx b/src/components/StaffShared.jsx
+index 5b6061a..7d3af01 100644
+--- a/src/components/StaffShared.jsx
++++ b/src/components/StaffShared.jsx
+@@ -528,6 +528,11 @@ export function MiniList({ patients, onOpen, actionFor, flagsFor, empty, stackLa
+               <span><strong>{patient.name}</strong><small>{patient.displayId} · {patient.type} · {patient.time}{waitText(patient)}</small>
+                 <FlagChips flags={flagsFor?.(patient)} /></span>
+             </button>
++            {action?.secondary && (
++              <button type="button" className="ad-next ghost" disabled={action.secondary.disabled} title={action.secondary.title} onClick={action.secondary.onClick}>
++                {action.secondary.label}
++              </button>
++            )}
+             {action && (
+               <button type="button" className="ad-next" disabled={action.disabled} title={action.title} onClick={action.onClick}>
+                 {action.label} →
+@@ -587,11 +592,20 @@ export function QueueView({
+                 </button>
+                 <span className={`ad-status ${stage.tone}`}><Icon name={stage.icon} />{stage.label}</span>
+                 {action ? (
+-                  <button type="button" className="ad-next" disabled={action.disabled} title={action.title} onClick={action.onClick}>
+-                    {action.label} →
+-                  </button>
++                  <>
++                    {action.secondary && (
++                      <button type="button" className="ad-next ghost" disabled={action.secondary.disabled} title={action.secondary.title} onClick={action.secondary.onClick}>
++                        {action.secondary.label}
++                      </button>
++                    )}
++                    <button type="button" className="ad-next" disabled={action.disabled} title={action.title} onClick={action.onClick}>
++                      {action.label} →
++                    </button>
++                  </>
+                 ) : (
+-                  <span className="ad-muted ad-next-done">{patient.assigned === "Done" ? "Completed" : "View only"}</span>
++                  <span className="ad-muted ad-next-done" title={patient.outcomeNote || ""}>
++                    {patient.assigned === "Done" ? (patient.outcome ? `Completed by nurse · ${patient.outcome}` : "Completed") : "View only"}
++                  </span>
+                 )}
+               </li>
+             );
+@@ -929,6 +943,8 @@ body { margin: 0; }
+ .ad-status.done { border-color:#9edcb6; background:#e9f8ef; color:#14663a; }
+ .ad .ad-next { white-space:nowrap; padding:7px 10px; border:1px solid var(--blue); border-radius:8px; background:#fff; color:var(--blue-text); font-size:.76rem; font-weight:600; transition:background .2s, color .2s; }
+ .ad .ad-next:hover { background:var(--blue); color:#fff; }
++.ad .ad-next.ghost { border-color:#c7d6ea; color:var(--navy); margin-right:6px; }
++.ad .ad-next.ghost:hover { background:#eef4fc; color:var(--navy); }
+ .ad-next-done { text-align:center; }
+ .ad-docs { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:12px; }
+ .ad-docs li { display:flex; animation:ad-up .4s ease backwards; animation-delay:calc(var(--i) * 60ms); }
+diff --git a/src/components/clinicApi.js b/src/components/clinicApi.js
+index 45b104c..6731974 100644
+--- a/src/components/clinicApi.js
++++ b/src/components/clinicApi.js
+@@ -81,6 +81,7 @@ export function useClinicQueue(token) {
+       removeVisit: (visitId) => send(`clinic/visits/${visitId}`, "DELETE"),
+       editVisit: (visitId, body) => send(`clinic/visits/${visitId}`, "PATCH", body),
+       moveStage: (visitId, stage) => send(`clinic/visits/${visitId}/stage`, "POST", { stage }),
++      completeVisit: (visitId, body) => send(`clinic/visits/${visitId}/complete`, "POST", body),
+       recordVitals: (visitId, body) => send(`clinic/visits/${visitId}/vitals`, "POST", body),
+       saveConsultation: (visitId, body) => send(`clinic/visits/${visitId}/consultation`, "POST", body),
+     };

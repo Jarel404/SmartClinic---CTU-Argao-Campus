@@ -50,7 +50,10 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
   const actionFor = (patient) => {
     if (patient.assigned !== "With Nurse") return null;
     return checkupOf(patient)
-      ? { label: "Send to doctor", onClick: () => moveTo(patient, "With Doctor") }
+      ? {
+          label: "Send to doctor", onClick: () => moveTo(patient, "With Doctor"),
+          secondary: { label: "Complete visit", onClick: () => open("complete", patient), title: "Finish the visit without a doctor" },
+        }
       : { label: "Record vitals", onClick: () => open("checkup", patient) };
   };
 
@@ -101,6 +104,32 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
     notify(flags.length ? `Checkup recorded for ${patient.name} (${flags.join(", ").toLowerCase()})` : `Checkup recorded for ${patient.name}`);
   };
 
+  const finishVisit = async (event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const patient = patients.find((p) => p.id === modal.data.id) || modal.data;
+    const outcome = form.get("outcome");
+    const note = String(form.get("note") || "").trim();
+    if (note.length < 3) return setFormError("Write a short note about what was done.");
+    const flags = flagsFor(patient);
+    const yes = await confirmAction({
+      title: "Complete this visit?",
+      message: flags.length
+        ? `${patient.name}'s readings need attention (${flags.join(", ").toLowerCase()}). The visit will be closed without a doctor.`
+        : `${patient.name}'s visit will be closed without a doctor and leave the queue.`,
+      confirmLabel: "Yes, complete visit",
+    });
+    if (!yes) return;
+    try {
+      await runAction({ pending: "Completing the visit...", success: "Visit completed" },
+        () => queue.actions.completeVisit(patient.visitId, { outcome, note }));
+    } catch (error) {
+      return setFormError(error.message);
+    }
+    setSuccess(`${patient.name}'s visit is complete.`);
+    notify(`${patient.name}'s visit was completed by the nurse (${outcome})`);
+  };
+
   const modalBody = () => {
     if (!modal) return null;
     if (success) return <SuccessBody text={success} onDone={close} />;
@@ -130,6 +159,30 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
       );
     }
 
+    if (modal.type === "complete") {
+      const patient = patients.find((p) => p.id === modal.data.id) || modal.data;
+      const flags = flagsFor(patient);
+      return (
+        <>
+          <p className="ad-kicker">Without a doctor</p><h2>Complete visit</h2>
+          <p className="ad-muted">{patient.name} ({patient.displayId}) will be marked done and the patient is notified. Use this when no doctor consultation is needed.</p>
+          {flags.length > 0 && <p className="ad-error" role="alert">Readings need attention: {flags.join(", ").toLowerCase()}. Consider sending this patient to the doctor.</p>}
+          <form className="ad-form" onSubmit={finishVisit} noValidate>
+            <label className="wide">What happened
+              <select name="outcome" defaultValue="Treated by nurse">
+                <option>Treated by nurse</option>
+                <option>Advice given</option>
+                <option>Medicine given</option>
+                <option>Referred elsewhere</option>
+              </select>
+            </label>
+            <label className="wide">Note (required)<textarea name="note" maxLength={500} placeholder="What was done, for example: BP rechecked, advised rest and fluids" /></label>
+            <FormEnd error={formError} onCancel={close} saveLabel="Complete visit" />
+          </form>
+        </>
+      );
+    }
+
     if (modal.type === "patientInfo") {
       const patient = patients.find((p) => p.id === modal.data.id) || modal.data;
       const checkup = checkupOf(patient);
@@ -148,6 +201,10 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
             <button type="button" disabled={patient.assigned !== "With Nurse"} onClick={() => open("checkup", patient)}>
               {checkup ? "Record again" : "Record vitals"}
             </button>
+            {patient.assigned === "With Nurse" && (
+              <button type="button" disabled={!checkup} title={checkup ? "Finish the visit without a doctor" : "Record vital signs first"}
+                onClick={() => open("complete", patient)}>Complete visit</button>
+            )}
             <button type="button" className="save" disabled={!action || !checkup} title={checkup ? "" : "Record vital signs first"}
               onClick={() => { action.onClick(); close(); }}>
               {patient.assigned === "With Nurse" ? "Send to doctor →" : "Not with nurse"}
@@ -160,7 +217,7 @@ export default function NurseDashboard({ currentUser, onLogout, accessToken }) {
     return <RecordBody doc={modal.data} canRead onClose={close} />;
   };
 
-  const modalNames = { checkup: "Record vital signs", patientInfo: "Patient details", documentView: "Checkup" };
+  const modalNames = { checkup: "Record vital signs", patientInfo: "Patient details", documentView: "Checkup", complete: "Complete visit" };
   const first = mine[0];
   const needsVitals = first && !checkupOf(first);
 

@@ -206,3 +206,41 @@ def test_queue_photos_belong_to_the_waiting_patients_and_are_staff_only():
     assert client.get("/api/clinic/patients/9999/photo", headers=nurse).status_code == 404
     assert client.get(f"/api/clinic/patients/{owner}/photo").status_code == 401
     assert client.get(f"/api/clinic/patients/{owner}/photo", headers=patient).status_code == 403
+
+
+def _with_nurse(client, secretary, nurse, **fields):
+    visit_id = add_patient(client, secretary, **fields)
+    assert client.post(f"/api/clinic/visits/{visit_id}/stage", json={"stage": "With Nurse"}, headers=secretary).status_code == 200
+    return visit_id
+
+
+def test_nurse_can_complete_a_visit_without_a_doctor():
+    client = TestClient(app)
+    secretary, nurse, doctor, patient = login(client, "secretary"), login(client, "nurse"), login(client, "doctor"), login(client, "user")
+    visit_id = _with_nurse(client, secretary, nurse)
+    url = f"/api/clinic/visits/{visit_id}/complete"
+    body = {"outcome": "Advice given", "note": "Rest and fluids"}
+
+    assert client.post(url, json=body, headers=nurse).status_code == 409                       # vitals first
+    client.post(f"/api/clinic/visits/{visit_id}/vitals", json={"bloodPressure": "120/80", "temperature": "36.6"}, headers=nurse)
+    assert client.post(url, json=body, headers=secretary).status_code == 403                   # only the nurse
+    assert client.post(url, json=body, headers=doctor).status_code == 403
+    assert client.post(url, json={"outcome": "Advice given", "note": " "}, headers=nurse).status_code == 422
+    assert client.post(url, json={"outcome": "Made up", "note": "xxx"}, headers=nurse).status_code == 422
+
+    done = client.post(url, json=body, headers=nurse)
+    assert done.status_code == 200, done.text
+    entry = next(p for p in client.get("/api/clinic/queue", headers=nurse).json()["patients"] if p["visitId"] == visit_id)
+    assert entry["assigned"] == "Done" and entry["outcome"] == "Advice given" and entry["outcomeNote"] == "Rest and fluids"
+    assert client.post(url, json=body, headers=nurse).status_code == 409                       # cannot be completed twice
+    assert any("completed by the nurse" in a["text"] for a in client.get("/api/clinic/queue", headers=nurse).json()["activity"])
+    messages = [n["message"] for n in client.get("/api/notifications", headers=patient).json().get("notifications", [])]
+    assert any("visit is complete" in m for m in messages)
+
+
+def test_a_visit_not_with_the_nurse_cannot_be_completed_by_the_nurse():
+    client = TestClient(app)
+    secretary, nurse = login(client, "secretary"), login(client, "nurse")
+    visit_id = add_patient(client, secretary)                                                  # still at check-in
+    response = client.post(f"/api/clinic/visits/{visit_id}/complete", json={"outcome": "Treated by nurse", "note": "done"}, headers=nurse)
+    assert response.status_code == 409

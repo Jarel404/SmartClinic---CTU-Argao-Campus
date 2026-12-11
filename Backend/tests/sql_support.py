@@ -139,7 +139,7 @@ def create_database() -> sqlite3.Connection:
         r"ALTER TABLE dbo\.(\w+)\s+ADD (\w+) (\w+(?:\(\d+\))?)([^;]*);", part9, re.S
     ):
         default = " NOT NULL DEFAULT 0" if "NOT NULL" in extra else ""
-        database.execute(f"ALTER TABLE {table} ADD COLUMN {column} {'INTEGER' if kind == 'BIT' else 'TIMESTAMP'}{default}")
+        database.execute(f"ALTER TABLE {table} ADD COLUMN {column} { {'BIT': 'INTEGER', 'NVARCHAR': 'TEXT'}.get(kind.split('(')[0], 'TIMESTAMP') }{default}")
     for label, day, opens, closes in DEFAULT_HOURS:
         database.execute(
             "INSERT INTO clinic_hours (label, day_of_week, open_time, close_time) VALUES (?, ?, ?, ?)",

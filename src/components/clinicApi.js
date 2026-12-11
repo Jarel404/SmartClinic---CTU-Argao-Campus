@@ -81,6 +81,7 @@ export function useClinicQueue(token) {
       removeVisit: (visitId) => send(`clinic/visits/${visitId}`, "DELETE"),
       editVisit: (visitId, body) => send(`clinic/visits/${visitId}`, "PATCH", body),
       moveStage: (visitId, stage) => send(`clinic/visits/${visitId}/stage`, "POST", { stage }),
+      completeVisit: (visitId, body) => send(`clinic/visits/${visitId}/complete`, "POST", body),
       recordVitals: (visitId, body) => send(`clinic/visits/${visitId}/vitals`, "POST", body),
       saveConsultation: (visitId, body) => send(`clinic/visits/${visitId}/consultation`, "POST", body),
     };

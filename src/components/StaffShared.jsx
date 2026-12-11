@@ -528,6 +528,11 @@ export function MiniList({ patients, onOpen, actionFor, flagsFor, empty, stackLa
               <span><strong>{patient.name}</strong><small>{patient.displayId} · {patient.type} · {patient.time}{waitText(patient)}</small>
                 <FlagChips flags={flagsFor?.(patient)} /></span>
             </button>
+            {action?.secondary && (
+              <button type="button" className="ad-next ghost" disabled={action.secondary.disabled} title={action.secondary.title} onClick={action.secondary.onClick}>
+                {action.secondary.label}
+              </button>
+            )}
             {action && (
               <button type="button" className="ad-next" disabled={action.disabled} title={action.title} onClick={action.onClick}>
                 {action.label} →
@@ -587,11 +592,20 @@ export function QueueView({
                 </button>
                 <span className={`ad-status ${stage.tone}`}><Icon name={stage.icon} />{stage.label}</span>
                 {action ? (
-                  <button type="button" className="ad-next" disabled={action.disabled} title={action.title} onClick={action.onClick}>
-                    {action.label} →
-                  </button>
+                  <>
+                    {action.secondary && (
+                      <button type="button" className="ad-next ghost" disabled={action.secondary.disabled} title={action.secondary.title} onClick={action.secondary.onClick}>
+                        {action.secondary.label}
+                      </button>
+                    )}
+                    <button type="button" className="ad-next" disabled={action.disabled} title={action.title} onClick={action.onClick}>
+                      {action.label} →
+                    </button>
+                  </>
                 ) : (
-                  <span className="ad-muted ad-next-done">{patient.assigned === "Done" ? "Completed" : "View only"}</span>
+                  <span className="ad-muted ad-next-done" title={patient.outcomeNote || ""}>
+                    {patient.assigned === "Done" ? (patient.outcome ? `Completed by nurse · ${patient.outcome}` : "Completed") : "View only"}
+                  </span>
                 )}
               </li>
             );
@@ -929,6 +943,8 @@ body { margin: 0; }
 .ad-status.done { border-color:#9edcb6; background:#e9f8ef; color:#14663a; }
 .ad .ad-next { white-space:nowrap; padding:7px 10px; border:1px solid var(--blue); border-radius:8px; background:#fff; color:var(--blue-text); font-size:.76rem; font-weight:600; transition:background .2s, color .2s; }
 .ad .ad-next:hover { background:var(--blue); color:#fff; }
+.ad .ad-next.ghost { border-color:#c7d6ea; color:var(--navy); margin-right:6px; }
+.ad .ad-next.ghost:hover { background:#eef4fc; color:var(--navy); }
 .ad-next-done { text-align:center; }
 .ad-docs { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:12px; }
 .ad-docs li { display:flex; animation:ad-up .4s ease backwards; animation-delay:calc(var(--i) * 60ms); }

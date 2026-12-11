@@ -3,6 +3,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Path
 from app.api.auth import require_session, require_staff
 from app.models.clinic import (
     BookingCheckIn,
+    CompleteVisit,
     ConsultationIn,
     EmailCodeRequest,
     EmailConfirmRequest,
@@ -94,6 +95,15 @@ def move_visit(
     user: dict = Depends(_only("secretary", "nurse", "doctor")),
 ) -> dict:
     return clinic_service.change_stage(user, visit_id, request.stage)
+
+
+@router.post("/clinic/visits/{visit_id}/complete")
+def complete_visit(
+    visit_id: int = Path(..., ge=1),
+    request: CompleteVisit = Body(...),
+    user: dict = Depends(_only("nurse")),
+) -> dict:
+    return clinic_service.complete_visit(user, visit_id, request.outcome, request.note)
 
 
 @router.post("/clinic/visits/{visit_id}/vitals", status_code=201)

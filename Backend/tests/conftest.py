@@ -223,6 +223,7 @@ def fake_database(monkeypatch):
             "service": booking["service"] if booking else None,
             "visit_date": v["visit_date"], "checked_in_at": v["checked_in_at"],
             "has_photo": bool(patient.get("photoUrl")), "photo_version": "v1" if patient.get("photoUrl") else "",
+            "outcome": v.get("outcome", ""), "outcome_note": v.get("outcome_note", ""),
         }
 
     def get_queue_photo(patient_id, visit_date):
@@ -270,6 +271,13 @@ def fake_database(monkeypatch):
         visit = next(v for v in visits if v["visit_id"] == visit_id)
         visit["stage"] = stage
         visit["completed_at"] = _utcnow() if stage == "Done" else None
+
+    def complete_by_nurse(visit_id, outcome, note):
+        visit = next(v for v in visits if v["visit_id"] == visit_id)
+        if visit["stage"] != "With Nurse" or visit.get("removed"):
+            return False
+        visit.update(stage="Done", completed_at=_utcnow(), outcome=outcome, outcome_note=note)
+        return True
 
     def visit_durations(first_day):
         return [(v["checked_in_at"], v["completed_at"]) for v in visits
@@ -338,7 +346,7 @@ def fake_database(monkeypatch):
         "get_profile": get_profile, "upsert_profile": upsert_profile,
         "get_queue_photo": get_queue_photo, "find_active_visit": find_active_visit, "create_visit": create_visit, "get_visit": get_visit,
         "list_visits": list_visits, "list_finished_visits_for": list_finished, "update_visit": update_visit,
-        "set_stage": set_stage, "visit_durations": visit_durations, "remove_visit": remove_visit, "get_appointment": get_appointment, "add_vitals": add_vitals,
+        "set_stage": set_stage, "complete_by_nurse": complete_by_nurse, "visit_durations": visit_durations, "remove_visit": remove_visit, "get_appointment": get_appointment, "add_vitals": add_vitals,
         "list_vitals": list_vitals, "has_vitals": has_vitals, "add_consultation": add_consultation,
         "list_consultations": list_consultations, "add_activity": add_activity, "list_activity": list_activity,
         "search_audit": search_audit,

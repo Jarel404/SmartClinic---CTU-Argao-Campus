@@ -271,6 +271,8 @@ def _queue_entry(visit: dict) -> dict:
         "appointmentReference": visit["appointment_reference"],
         "hasPhoto": visit.get("has_photo", False),
         "photoVersion": visit.get("photo_version", ""),
+        "outcome": visit.get("outcome", ""),
+        "outcomeNote": visit.get("outcome_note", ""),
     }
 
 
@@ -448,6 +450,27 @@ def change_stage(user: dict, visit_id: int, stage: str) -> dict:
     _log(user, text)
     notify(visit["id_number"], "Your visit is complete. Thank you!" if stage == "Done" else f"Your turn: please proceed to the {stage.lower()}.", "queue")
     return {"message": text}
+
+
+def complete_visit(user: dict, visit_id: int, outcome: str, note: str) -> dict:
+    """The nurse closes a visit that needs no doctor. Vitals must be on record first."""
+    visit = _visit_or_404(visit_id)
+    if visit["stage"] != "With Nurse":
+        raise HTTPException(
+            status_code=409,
+            detail=f"{visit['name']} is now at {visit['stage']}. Refresh to see the latest queue.",
+        )
+    if not repo.has_vitals(visit_id):
+        raise HTTPException(status_code=409, detail="Record the patient's vitals first.")
+    note = note.strip()
+    if len(note) < 3:
+        raise HTTPException(status_code=400, detail="Write a short note about what was done.")
+    if not repo.complete_by_nurse(visit_id, outcome, note):
+        raise HTTPException(status_code=409, detail="That visit changed. Refresh the queue.")
+    text = f"{visit['name']}'s visit was completed by the nurse ({outcome})"
+    _log(user, text)
+    notify(visit["id_number"], "Your visit is complete. Thank you!", "queue")
+    return {"message": f"{visit['name']}'s visit is complete."}
 
 
 def _read_vitals(request) -> dict:

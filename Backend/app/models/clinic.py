@@ -31,6 +31,11 @@ class StageChange(BaseModel):
     stage: Stage
 
 
+class CompleteVisit(BaseModel):
+    outcome: Literal["Treated by nurse", "Advice given", "Medicine given", "Referred elsewhere"]
+    note: str = Field(..., min_length=3, max_length=500)
+
+
 class BookingCheckIn(BaseModel):
     reference: str = Field(..., min_length=1, max_length=20)
     idNumber: Optional[str] = Field(default="", max_length=50)

@@ -444,6 +444,11 @@ IF COL_LENGTH(N'dbo.visits', N'removed_at') IS NULL ALTER TABLE dbo.visits ADD r
 GO
 IF COL_LENGTH(N'dbo.medicines', N'removed_at') IS NULL ALTER TABLE dbo.medicines ADD removed_at DATETIME2(3) NULL;
 GO
+/* A visit the nurse finished without a doctor keeps what happened (outcome) and a short note. */
+IF COL_LENGTH(N'dbo.visits', N'outcome') IS NULL ALTER TABLE dbo.visits ADD outcome NVARCHAR(40) NULL;
+GO
+IF COL_LENGTH(N'dbo.visits', N'outcome_note') IS NULL ALTER TABLE dbo.visits ADD outcome_note NVARCHAR(500) NULL;
+GO
 IF COL_LENGTH(N'dbo.document_requests', N'hidden_by_patient') IS NULL
     ALTER TABLE dbo.document_requests ADD hidden_by_patient BIT NOT NULL CONSTRAINT DF_docreq_hide_patient DEFAULT (0);
 GO

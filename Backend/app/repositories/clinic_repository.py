@@ -21,7 +21,8 @@ _VISIT_SELECT = """
                     SELECT 1 FROM dbo.patients p2
                     WHERE (p2.account_id = p.account_id OR LOWER(p2.id_number) = LOWER(p.id_number))
                       AND LEN(p2.photo_url) > 0
-                ) THEN 1 ELSE 0 END, p.updated_at
+                ) THEN 1 ELSE 0 END, p.updated_at,
+           v.outcome, v.outcome_note
     FROM dbo.visits v
     JOIN dbo.patients p ON p.patient_id = v.patient_id
     LEFT JOIN dbo.appointments a ON a.appointment_id = v.appointment_id
@@ -46,6 +47,8 @@ def _visit_from_row(row) -> dict:
         # The photo itself is not sent with the queue; staff fetch it once per version.
         "has_photo": bool(row[13]),
         "photo_version": row[14].isoformat() if row[14] else "",
+        "outcome": row[15] or "",
+        "outcome_note": row[16] or "",
     }
 
 
@@ -338,6 +341,19 @@ def set_stage(visit_id: int, stage: str) -> None:
                 "WHERE visit_id = ?",
                 stage, stage, visit_id,
             )
+
+
+def complete_by_nurse(visit_id: int, outcome: str, note: str) -> bool:
+    """Closes a visit the nurse handled alone. False when it is no longer With Nurse."""
+    with closing(get_connection()) as connection:
+        with connection:
+            cursor = connection.cursor()
+            cursor.execute(
+                "UPDATE dbo.visits SET stage = N'Done', completed_at = SYSUTCDATETIME(), outcome = ?, outcome_note = ? "
+                "WHERE visit_id = ? AND stage = N'With Nurse' AND removed_at IS NULL",
+                outcome, note, visit_id,
+            )
+            return cursor.rowcount == 1
 
 
 def remove_visit(visit_id: int) -> bool:

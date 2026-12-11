@@ -213,3 +213,17 @@ def test_queue_avatar_falls_back_to_the_profile_photo_of_the_same_account(sql_db
     assert entry["hasPhoto"] is True
     got = client.get(f"/api/clinic/patients/{bare_id}/photo", headers=nurse)
     assert got.status_code == 200 and got.json() == {"photoUrl": photo}
+
+
+def test_nurse_completes_a_visit_on_real_sql(sql_db):
+    client = TestClient(app)
+    secretary, nurse = login(client, "secretary"), login(client, "nurse")
+    visit_id = add_patient(client, secretary)
+    client.post(f"/api/clinic/visits/{visit_id}/stage", json={"stage": "With Nurse"}, headers=secretary)
+    client.post(f"/api/clinic/visits/{visit_id}/vitals", json={"temperature": "36.6"}, headers=nurse)
+
+    body = {"outcome": "Medicine given", "note": "Paracetamol for fever"}
+    assert client.post(f"/api/clinic/visits/{visit_id}/complete", json=body, headers=nurse).status_code == 200
+    entry = next(p for p in client.get("/api/clinic/queue", headers=nurse).json()["patients"] if p["visitId"] == visit_id)
+    assert (entry["assigned"], entry["outcome"], entry["outcomeNote"]) == ("Done", "Medicine given", "Paracetamol for fever")
+    assert client.post(f"/api/clinic/visits/{visit_id}/complete", json=body, headers=nurse).status_code == 409
