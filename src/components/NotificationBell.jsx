@@ -14,10 +14,22 @@ const ago = (iso) => {
   return new Date(iso).toLocaleDateString("en-PH", { month: "short", day: "numeric" });
 };
 
-export default function NotificationBell() {
+// The newest notification the person has seen. Opening the bell counts everything in it as seen,
+// so the red number goes away even though the notifications stay unread until they are tapped.
+const SEEN_KEY = "smartclinic.bell.seen";
+const readSeen = (token) => {
+  try { const saved = JSON.parse(sessionStorage.getItem(SEEN_KEY) || "{}"); return saved.token === token ? Number(saved.id) || 0 : 0; } catch { return 0; }
+};
+const writeSeen = (token, id) => {
+  try { sessionStorage.setItem(SEEN_KEY, JSON.stringify({ token, id })); } catch { /* the number just returns after a reload */ }
+};
+
+// onOpenItem(item) is called when a notification is tapped, so the page can take the person there.
+export default function NotificationBell({ onOpenItem }) {
   const token = readToken();
   const { data, reload } = useApi(token, "notifications", { every: 30000, enabled: Boolean(token) });
   const [open, setOpen] = useState(false);
+  const [seenId, setSeenId] = useState(() => readSeen(token));
   const box = useRef(null);
 
   useEffect(() => {
@@ -30,10 +42,17 @@ export default function NotificationBell() {
   }, [open]);
 
   if (!token) return null;
-  const unread = data?.unread ?? 0;
   const items = data?.notifications ?? [];
+  const unread = items.filter((item) => !item.read && item.id > seenId).length;
+  const newestId = items.reduce((top, item) => Math.max(top, item.id), 0);
 
+  const toggle = () => {
+    if (!open && newestId > seenId) { setSeenId(newestId); writeSeen(token, newestId); }
+    setOpen((v) => !v);
+  };
   const readOne = async (item) => {
+    setOpen(false);
+    onOpenItem?.(item);
     if (item.read) return;
     try { await sendJson(token, `notifications/${item.id}/read`, "POST"); reload(); } catch { /* the next refresh shows the truth */ }
   };
@@ -45,7 +64,7 @@ export default function NotificationBell() {
     <div className="nb" ref={box}>
       <style>{css}</style>
       <button type="button" className="nb-btn" aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}
-        aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        aria-expanded={open} onClick={toggle}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10.3 20a1.9 1.9 0 0 0 3.4 0" /></svg>
         {unread > 0 && <b>{unread > 9 ? "9+" : unread}</b>}
       </button>
@@ -53,7 +72,7 @@ export default function NotificationBell() {
         <div className="nb-panel" role="dialog" aria-label="Notifications">
           <div className="nb-head">
             <strong>Notifications</strong>
-            {unread > 0 && <button type="button" onClick={readAll}>Mark all as read</button>}
+            {items.some((item) => !item.read) && <button type="button" onClick={readAll}>Mark all as read</button>}
           </div>
           {items.length === 0 ? <p className="nb-empty">You're all caught up.</p> : (
             <ul>

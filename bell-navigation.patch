@@ -1,0 +1,224 @@
+diff --git a/src/App.jsx b/src/App.jsx
+index 90e0d80..4300a7f 100644
+--- a/src/App.jsx
++++ b/src/App.jsx
+@@ -54,6 +54,7 @@ function MainApp() {
+   const [resetId, setResetId] = useState("");
+   const [bookingService, setBookingService] = useState("consultation");
+   const [patient, setPatient] = useState(null);
++  const [profileStart, setProfileStart] = useState(null); // where My profile opens, set by a notification
+   const [staff, setStaff] = useState(null);
+   const [session, setSession] = useState(null);
+   const [authChecking, setAuthChecking] = useState(true);
+@@ -380,7 +381,7 @@ function MainApp() {
+         <PatientDashboard
+           patient={patient}
+           onLogout={logout}
+-          onViewProfile={() => goTo("profile")}
++          onViewProfile={(start) => { setProfileStart(start?.view ? start : null); goTo("profile"); }}
+           onBook={startBooking}
+         />
+       );
+@@ -390,6 +391,7 @@ function MainApp() {
+     if (page === "profile") {
+       return (
+         <ViewProfile
++          start={profileStart}
+           patient={patient}
+           onBack={() => goTo("patient")}
+           onLogout={logout}
+diff --git a/src/components/MyBookingsCard.jsx b/src/components/MyBookingsCard.jsx
+index b583330..80cdb23 100644
+--- a/src/components/MyBookingsCard.jsx
++++ b/src/components/MyBookingsCard.jsx
+@@ -111,7 +111,7 @@ export default function MyBookingsCard({ onBook }) {
+   };
+ 
+   return (
+-    <section className="mb" aria-labelledby="mb-title">
++    <section className="mb" id="my-bookings" aria-labelledby="mb-title">
+       <style>{css}</style>
+       <div className="mb-head">
+         <h2 id="mb-title">My upcoming bookings</h2>
+diff --git a/src/components/MyResults.jsx b/src/components/MyResults.jsx
+index 3aefd1f..1246000 100644
+--- a/src/components/MyResults.jsx
++++ b/src/components/MyResults.jsx
+@@ -136,8 +136,8 @@ function Visit({ visit, open, onToggle, index }) {
+   );
+ }
+ 
+-export default function MyResults({ visits = [], error = "", onBook, token }) {
+-  const [tab, setTab] = useState("history");
++export default function MyResults({ visits = [], error = "", onBook, token, startTab }) {
++  const [tab, setTab] = useState(TABS.some((t) => t.id === startTab) ? startTab : "history");
+   const [openId, setOpenId] = useState(null);
+ 
+   // Newest visit first.
+diff --git a/src/components/NotificationBell.jsx b/src/components/NotificationBell.jsx
+index 6792e7f..5d3daaa 100644
+--- a/src/components/NotificationBell.jsx
++++ b/src/components/NotificationBell.jsx
+@@ -14,10 +14,22 @@ const ago = (iso) => {
+   return new Date(iso).toLocaleDateString("en-PH", { month: "short", day: "numeric" });
+ };
+ 
+-export default function NotificationBell() {
++// The newest notification the person has seen. Opening the bell counts everything in it as seen,
++// so the red number goes away even though the notifications stay unread until they are tapped.
++const SEEN_KEY = "smartclinic.bell.seen";
++const readSeen = (token) => {
++  try { const saved = JSON.parse(sessionStorage.getItem(SEEN_KEY) || "{}"); return saved.token === token ? Number(saved.id) || 0 : 0; } catch { return 0; }
++};
++const writeSeen = (token, id) => {
++  try { sessionStorage.setItem(SEEN_KEY, JSON.stringify({ token, id })); } catch { /* the number just returns after a reload */ }
++};
++
++// onOpenItem(item) is called when a notification is tapped, so the page can take the person there.
++export default function NotificationBell({ onOpenItem }) {
+   const token = readToken();
+   const { data, reload } = useApi(token, "notifications", { every: 30000, enabled: Boolean(token) });
+   const [open, setOpen] = useState(false);
++  const [seenId, setSeenId] = useState(() => readSeen(token));
+   const box = useRef(null);
+ 
+   useEffect(() => {
+@@ -30,10 +42,17 @@ export default function NotificationBell() {
+   }, [open]);
+ 
+   if (!token) return null;
+-  const unread = data?.unread ?? 0;
+   const items = data?.notifications ?? [];
++  const unread = items.filter((item) => !item.read && item.id > seenId).length;
++  const newestId = items.reduce((top, item) => Math.max(top, item.id), 0);
+ 
++  const toggle = () => {
++    if (!open && newestId > seenId) { setSeenId(newestId); writeSeen(token, newestId); }
++    setOpen((v) => !v);
++  };
+   const readOne = async (item) => {
++    setOpen(false);
++    onOpenItem?.(item);
+     if (item.read) return;
+     try { await sendJson(token, `notifications/${item.id}/read`, "POST"); reload(); } catch { /* the next refresh shows the truth */ }
+   };
+@@ -45,7 +64,7 @@ export default function NotificationBell() {
+     <div className="nb" ref={box}>
+       <style>{css}</style>
+       <button type="button" className="nb-btn" aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}
+-        aria-expanded={open} onClick={() => setOpen((v) => !v)}>
++        aria-expanded={open} onClick={toggle}>
+         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10.3 20a1.9 1.9 0 0 0 3.4 0" /></svg>
+         {unread > 0 && <b>{unread > 9 ? "9+" : unread}</b>}
+       </button>
+@@ -53,7 +72,7 @@ export default function NotificationBell() {
+         <div className="nb-panel" role="dialog" aria-label="Notifications">
+           <div className="nb-head">
+             <strong>Notifications</strong>
+-            {unread > 0 && <button type="button" onClick={readAll}>Mark all as read</button>}
++            {items.some((item) => !item.read) && <button type="button" onClick={readAll}>Mark all as read</button>}
+           </div>
+           {items.length === 0 ? <p className="nb-empty">You're all caught up.</p> : (
+             <ul>
+diff --git a/src/components/PatientDashboard.jsx b/src/components/PatientDashboard.jsx
+index 11eff84..7a467eb 100644
+--- a/src/components/PatientDashboard.jsx
++++ b/src/components/PatientDashboard.jsx
+@@ -6,6 +6,7 @@ import ClinicServices from "./ClinicServices";
+ import { confirmLogout } from "./ConfirmDialog";
+ import CampusFooter from "./CampusFooter";
+ import MyBookingsCard from "./MyBookingsCard";
++import { patientTarget } from "./notificationTargets";
+ import NotificationBell from "./NotificationBell";
+ 
+ const slideFiles = import.meta.glob("../assets/{first,second,third}.png", { eager: true, import: "default" });
+@@ -210,7 +211,12 @@ export default function LandingPage({ patient, onLogout, onViewProfile, onBook }
+             ))}
+           </nav>
+           <div className="nav-tools">
+-            <span style={{ display: "contents" }} onClick={() => setMenuOpen(false)}><NotificationBell /></span>
++            <span style={{ display: "contents" }} onClick={() => setMenuOpen(false)}><NotificationBell onOpenItem={(item) => {
++              const target = patientTarget(item);
++              if (!target) return;
++              if (target.to === "bookings") document.getElementById("my-bookings")?.scrollIntoView({ behavior: "smooth", block: "start" });
++              else onViewProfile?.({ view: "results", tab: target.tab });
++            }} /></span>
+               <div className="profile-menu" ref={profileRef}>
+                 <button
+                   type="button"
+diff --git a/src/components/StaffShared.jsx b/src/components/StaffShared.jsx
+index 7d3af01..15fadff 100644
+--- a/src/components/StaffShared.jsx
++++ b/src/components/StaffShared.jsx
+@@ -3,6 +3,7 @@ import headerLogo from "../assets/CTU Logo.png";
+ import { confirmAction, confirmLogout } from "./ConfirmDialog";
+ import { runAction } from "./ActionStatus";
+ import NotificationBell from "./NotificationBell";
++import { staffTab } from "./notificationTargets";
+ import { AvatarStack, PatientAvatar } from "./Avatars";
+ import { useClinicHours, useClinicQueue } from "./clinicApi";
+ 
+@@ -316,7 +317,10 @@ export function StaffShell({ user, roleLabel, tabs, view, onView, onLogout, moda
+           </nav>
+ 
+           <div className="ad-user">
+-            <span style={{ display: "contents" }} onClick={() => setMenu(false)}><NotificationBell /></span>
++            <span style={{ display: "contents" }} onClick={() => setMenu(false)}><NotificationBell onOpenItem={(item) => {
++              const key = staffTab(roleLabel, item.kind);
++              if (key && tabs.some((tab) => tab.key === key)) onView(key);
++            }} /></span>
+             <span className="ad-avatar">{displayName.charAt(0).toUpperCase()}</span>
+             <div><strong>{displayName}</strong><small>{isNumber && rawName ? `${roleLabel} · ID ${rawName}` : roleLabel}</small></div>
+             <button type="button" className="ad-logout" onClick={logout}>Log out</button>
+diff --git a/src/components/ViewProfile.jsx b/src/components/ViewProfile.jsx
+index 87865ac..f8b5949 100644
+--- a/src/components/ViewProfile.jsx
++++ b/src/components/ViewProfile.jsx
+@@ -228,9 +228,9 @@ function Field({ field, value, editing, error, onChange, extra }) {
+   );
+ }
+ 
+-export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, onSavePhoto, onRefresh, onRequestEmailCode, onConfirmEmailCode, onChangePassword, onBook, accessToken }) {
++export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, onSavePhoto, onRefresh, onRequestEmailCode, onConfirmEmailCode, onChangePassword, onBook, accessToken, start }) {
+   const results = useMyVisits(accessToken);
+-  const [view, setView] = useState("profile"); // "profile" or "results"
++  const [view, setView] = useState(start?.view === "results" ? "results" : "profile"); // "profile" or "results"
+   const jumpTo = useRef(""); // section to scroll to after leaving My Results
+   const [saved, setSaved] = useState(() => normalizePatient(patient));
+   const [draft, setDraft] = useState(saved);
+@@ -640,7 +640,7 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile,
+                   <button type="button" className="vp-btn line" onClick={() => setView("profile")}>Continue editing</button>
+                 </div>
+               )}
+-              <MyResults token={accessToken} visits={results.visits} error={results.error}
++              <MyResults startTab={start?.tab} token={accessToken} visits={results.visits} error={results.error}
+                 onBook={onBook && (() => leave(() => onBook("consultation")))} />
+             </div>
+           ) : (
+diff --git a/src/components/notificationTargets.js b/src/components/notificationTargets.js
+new file mode 100644
+index 0000000..b152727
+--- /dev/null
++++ b/src/components/notificationTargets.js
+@@ -0,0 +1,21 @@
++// Where tapping a notification should take the person. The server tags each one with a kind
++// (booking, document, clearance, schedule, queue); this file turns that into a place to go.
++
++// Staff: the dashboard tab to open, or "" to stay where they are.
++const STAFF_TABS = {
++  secretary: { booking: "bookings", document: "documents" },
++  nurse: { document: "requests", clearance: "clearance" },
++  doctor: { document: "requests", clearance: "clearance", schedule: "dashboard" },
++  admin: {},
++};
++
++export const staffTab = (role, kind) => STAFF_TABS[String(role || "").toLowerCase()]?.[kind] || "";
++
++// Patient: "results" opens My results (tab "history" or "documents"), "bookings" scrolls to
++// the bookings card on the home page, null stays where they are.
++export function patientTarget(item) {
++  if (item.kind === "document" || item.kind === "clearance") return { to: "results", tab: "documents" };
++  if (item.kind === "booking") return { to: "bookings" };
++  if (item.kind === "queue" && /visit is complete/i.test(item.message || "")) return { to: "results", tab: "history" };
++  return null;
++}

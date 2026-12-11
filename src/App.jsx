@@ -54,6 +54,7 @@ function MainApp() {
   const [resetId, setResetId] = useState("");
   const [bookingService, setBookingService] = useState("consultation");
   const [patient, setPatient] = useState(null);
+  const [profileStart, setProfileStart] = useState(null); // where My profile opens, set by a notification
   const [staff, setStaff] = useState(null);
   const [session, setSession] = useState(null);
   const [authChecking, setAuthChecking] = useState(true);
@@ -380,7 +381,7 @@ function MainApp() {
         <PatientDashboard
           patient={patient}
           onLogout={logout}
-          onViewProfile={() => goTo("profile")}
+          onViewProfile={(start) => { setProfileStart(start?.view ? start : null); goTo("profile"); }}
           onBook={startBooking}
         />
       );
@@ -390,6 +391,7 @@ function MainApp() {
     if (page === "profile") {
       return (
         <ViewProfile
+          start={profileStart}
           patient={patient}
           onBack={() => goTo("patient")}
           onLogout={logout}

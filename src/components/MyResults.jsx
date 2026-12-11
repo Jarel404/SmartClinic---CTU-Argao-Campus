@@ -136,8 +136,8 @@ function Visit({ visit, open, onToggle, index }) {
   );
 }
 
-export default function MyResults({ visits = [], error = "", onBook, token }) {
-  const [tab, setTab] = useState("history");
+export default function MyResults({ visits = [], error = "", onBook, token, startTab }) {
+  const [tab, setTab] = useState(TABS.some((t) => t.id === startTab) ? startTab : "history");
   const [openId, setOpenId] = useState(null);
 
   // Newest visit first.

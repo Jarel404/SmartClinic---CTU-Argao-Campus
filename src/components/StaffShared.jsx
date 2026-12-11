@@ -3,6 +3,7 @@ import headerLogo from "../assets/CTU Logo.png";
 import { confirmAction, confirmLogout } from "./ConfirmDialog";
 import { runAction } from "./ActionStatus";
 import NotificationBell from "./NotificationBell";
+import { staffTab } from "./notificationTargets";
 import { AvatarStack, PatientAvatar } from "./Avatars";
 import { useClinicHours, useClinicQueue } from "./clinicApi";
 
@@ -316,7 +317,10 @@ export function StaffShell({ user, roleLabel, tabs, view, onView, onLogout, moda
           </nav>
 
           <div className="ad-user">
-            <span style={{ display: "contents" }} onClick={() => setMenu(false)}><NotificationBell /></span>
+            <span style={{ display: "contents" }} onClick={() => setMenu(false)}><NotificationBell onOpenItem={(item) => {
+              const key = staffTab(roleLabel, item.kind);
+              if (key && tabs.some((tab) => tab.key === key)) onView(key);
+            }} /></span>
             <span className="ad-avatar">{displayName.charAt(0).toUpperCase()}</span>
             <div><strong>{displayName}</strong><small>{isNumber && rawName ? `${roleLabel} · ID ${rawName}` : roleLabel}</small></div>
             <button type="button" className="ad-logout" onClick={logout}>Log out</button>

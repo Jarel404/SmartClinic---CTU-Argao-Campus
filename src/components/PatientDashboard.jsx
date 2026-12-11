@@ -6,6 +6,7 @@ import ClinicServices from "./ClinicServices";
 import { confirmLogout } from "./ConfirmDialog";
 import CampusFooter from "./CampusFooter";
 import MyBookingsCard from "./MyBookingsCard";
+import { patientTarget } from "./notificationTargets";
 import NotificationBell from "./NotificationBell";
 
 const slideFiles = import.meta.glob("../assets/{first,second,third}.png", { eager: true, import: "default" });
@@ -210,7 +211,12 @@ export default function LandingPage({ patient, onLogout, onViewProfile, onBook }
             ))}
           </nav>
           <div className="nav-tools">
-            <span style={{ display: "contents" }} onClick={() => setMenuOpen(false)}><NotificationBell /></span>
+            <span style={{ display: "contents" }} onClick={() => setMenuOpen(false)}><NotificationBell onOpenItem={(item) => {
+              const target = patientTarget(item);
+              if (!target) return;
+              if (target.to === "bookings") document.getElementById("my-bookings")?.scrollIntoView({ behavior: "smooth", block: "start" });
+              else onViewProfile?.({ view: "results", tab: target.tab });
+            }} /></span>
               <div className="profile-menu" ref={profileRef}>
                 <button
                   type="button"

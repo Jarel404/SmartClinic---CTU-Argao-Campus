@@ -228,9 +228,9 @@ function Field({ field, value, editing, error, onChange, extra }) {
   );
 }
 
-export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, onSavePhoto, onRefresh, onRequestEmailCode, onConfirmEmailCode, onChangePassword, onBook, accessToken }) {
+export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, onSavePhoto, onRefresh, onRequestEmailCode, onConfirmEmailCode, onChangePassword, onBook, accessToken, start }) {
   const results = useMyVisits(accessToken);
-  const [view, setView] = useState("profile"); // "profile" or "results"
+  const [view, setView] = useState(start?.view === "results" ? "results" : "profile"); // "profile" or "results"
   const jumpTo = useRef(""); // section to scroll to after leaving My Results
   const [saved, setSaved] = useState(() => normalizePatient(patient));
   const [draft, setDraft] = useState(saved);
@@ -640,7 +640,7 @@ export default function ViewProfile({ patient, onBack, onLogout, onSaveProfile, 
                   <button type="button" className="vp-btn line" onClick={() => setView("profile")}>Continue editing</button>
                 </div>
               )}
-              <MyResults token={accessToken} visits={results.visits} error={results.error}
+              <MyResults startTab={start?.tab} token={accessToken} visits={results.visits} error={results.error}
                 onBook={onBook && (() => leave(() => onBook("consultation")))} />
             </div>
           ) : (

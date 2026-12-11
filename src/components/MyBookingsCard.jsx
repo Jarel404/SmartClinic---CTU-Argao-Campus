@@ -111,7 +111,7 @@ export default function MyBookingsCard({ onBook }) {
   };
 
   return (
-    <section className="mb" aria-labelledby="mb-title">
+    <section className="mb" id="my-bookings" aria-labelledby="mb-title">
       <style>{css}</style>
       <div className="mb-head">
         <h2 id="mb-title">My upcoming bookings</h2>
