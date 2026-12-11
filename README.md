@@ -57,7 +57,6 @@ logbooks, medicine stock was counted by hand, and excuse slips and clearances ha
 - **Book a visit** from a live calendar that follows the clinic hours. Visitors can book without an account.
 - **My upcoming bookings:** reschedule to another open time or cancel, until the booking starts or is checked in.
   The freed time opens for other patients and the secretary is notified.
-- **My place in line:** position and estimated wait while in today's queue.
 - **Document requests:** excuse slips and referral letters, with a downloadable PDF once issued.
 - **Medical clearance** tracking, **My Results** (finished visits), profile with photo, and an in-app notification bell.
 
